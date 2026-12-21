@@ -78,32 +78,38 @@ async function api(path, body) {
 const me = () => ({ playerId, name: playerName });
 
 // ---- sound ----
-// Voice calls are pre-recorded audio served by the game itself
-// (public/audio/calls.mp3): speechSynthesis does not speak inside
-// Telegram's Android web view, so we never rely on it. The sprite holds
-// 76 fixed 2.4s slots: slot n-1 says e.g. "N thirty-nine" for ball n,
-// and slot 75 says "Bingo!".
+// Voice calls are pre-recorded audio served by the game itself:
+// speechSynthesis does not speak inside Telegram's Android web view,
+// so we never rely on it. Each sprite holds 76 fixed 2.4s slots:
+// slot n-1 calls ball n, and slot 75 says "Bingo!" (English in both).
+// Amharic is the default voice (public/audio/calls-am.mp3, e.g.
+// slot 38 = "ኤን ሠላሳ ዘጠኝ"); the EN/አማ toggle switches to the English
+// sprite (public/audio/calls.mp3, e.g. "N thirty-nine").
 const CALL_SLOT_SECONDS = 2.4;
 const BINGO_SLOT = 75;
+const VOICE_FILES = { am: '/audio/calls-am.mp3', en: '/audio/calls.mp3' };
+let voiceLang = localStorage.getItem('gb_voice_lang') === 'en' ? 'en' : 'am';
 let audioCtx = null;
-let callsBuffer = null;
-let callsLoading = null;
-let callsFailed = false;
+const callsBuffers = {};   // lang -> decoded sprite
+const callsLoadings = {};  // lang -> in-flight load promise
+const callsFailedLangs = {};
 let currentVoiceSource = null;
 
-function loadCalls() {
-  if (callsBuffer || callsFailed) return Promise.resolve(callsBuffer);
-  if (!callsLoading) {
-    callsLoading = fetch('/audio/calls.mp3')
+function loadCalls(lang = voiceLang) {
+  if (callsBuffers[lang] || callsFailedLangs[lang]) {
+    return Promise.resolve(callsBuffers[lang] || null);
+  }
+  if (!callsLoadings[lang]) {
+    callsLoadings[lang] = fetch(VOICE_FILES[lang])
       .then((res) => {
-        if (!res.ok) throw new Error(`calls.mp3 ${res.status}`);
+        if (!res.ok) throw new Error(`${VOICE_FILES[lang]} ${res.status}`);
         return res.arrayBuffer();
       })
       .then((bytes) => audioCtx.decodeAudioData(bytes))
-      .then((buffer) => { callsBuffer = buffer; return buffer; })
-      .catch(() => { callsFailed = true; return null; });
+      .then((buffer) => { callsBuffers[lang] = buffer; return buffer; })
+      .catch(() => { callsFailedLangs[lang] = true; return null; });
   }
-  return callsLoading;
+  return callsLoadings[lang];
 }
 
 // Browsers (including Telegram's web view) keep audio locked until the
@@ -135,9 +141,9 @@ function beep() {
   } catch (_) { /* sound is optional */ }
 }
 
-function playSlot(slot) {
+function playSlot(slot, lang = voiceLang) {
   const source = audioCtx.createBufferSource();
-  source.buffer = callsBuffer;
+  source.buffer = callsBuffers[lang];
   source.connect(audioCtx.destination);
   if (currentVoiceSource) {
     try { currentVoiceSource.stop(); } catch (_) { /* already ended */ }
@@ -151,7 +157,7 @@ function speakFallback(text) {
   try {
     if (!window.speechSynthesis) return;
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-US';
+    utter.lang = voiceLang === 'am' ? 'am-ET' : 'en-US';
     utter.rate = 0.9;
     utter.volume = 1;
     window.speechSynthesis.cancel();
@@ -172,15 +178,16 @@ function announceBingo() {
 }
 
 function announceSlot(slot, fallbackText) {
+  const lang = voiceLang;
   try {
     unlockAudio();
     if (!audioCtx) { speakFallback(fallbackText); return; }
-    if (callsBuffer) { playSlot(slot); return; }
-    if (callsFailed) { beep(); speakFallback(fallbackText); return; }
+    if (callsBuffers[lang]) { playSlot(slot, lang); return; }
+    if (callsFailedLangs[lang]) { beep(); speakFallback(fallbackText); return; }
     // Sprite still loading: play as soon as it is ready.
-    loadCalls().then((buffer) => {
+    loadCalls(lang).then((buffer) => {
       if (!soundOn) return;
-      if (buffer) playSlot(slot);
+      if (buffer) playSlot(slot, lang);
       else { beep(); speakFallback(fallbackText); }
     });
   } catch (_) {
@@ -980,6 +987,23 @@ $('sound-toggle').addEventListener('click', () => {
   if (soundOn) beep();
 });
 $('sound-toggle').classList.add('on');
+
+// Voice language: Amharic calls by default, tap to switch EN/አማ.
+// The winning "Bingo!" stays in English in both voices.
+function renderVoiceToggle() {
+  $('voice-toggle').textContent = voiceLang === 'am' ? '🗣 አማ' : '🗣 EN';
+  $('voice-toggle').classList.add('on');
+  $('voice-toggle').title = voiceLang === 'am'
+    ? 'Voice: Amharic — tap for English' : 'Voice: English — tap for Amharic';
+}
+$('voice-toggle').addEventListener('click', () => {
+  voiceLang = voiceLang === 'am' ? 'en' : 'am';
+  localStorage.setItem('gb_voice_lang', voiceLang);
+  renderVoiceToggle();
+  unlockAudio(); // preload the newly chosen sprite
+  toast(voiceLang === 'am' ? '🗣 የድምፅ ቋንቋ: አማርኛ' : '🗣 Voice language: English');
+});
+renderVoiceToggle();
 
 $('bingo-btn').addEventListener('click', async () => {
   try {
