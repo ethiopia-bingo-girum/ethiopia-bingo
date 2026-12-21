@@ -17,20 +17,37 @@ points and can take a free top-up when their balance gets low.
   always has the same fixed 75-ball card (B 1–15, I 16–30, N 31–45,
   G 46–60, O 61–75, FREE centre), and only one player can hold each board
   per game — taken boards are greyed out and the server rejects races.
-- When enough players have confirmed boards (default 2), a short countdown
-  runs and the game starts. Players who arrive during a game are queued
-  for the next one and choose their board while they wait. Boards reset
-  every game, so everyone chooses again. Your card sits in the side column
-  under Current Call, next to the 1–75 board.
+  A player may play **two boards** in the same game ("Add second board");
+  each board costs one stake, both cards are shown stacked in the side
+  column, and either board can win. Removing the second board before the
+  start refunds its stake.
+- Once at least `MIN_PLAYERS` (default 2) players are in the room, a
+  visible **30-second board-choosing countdown** runs (server-synced, so
+  everyone sees the same seconds); latecomers can still choose boards
+  during it. When it ends, the game starts with everyone who confirmed
+  board(s) — if fewer than `MIN_PLAYERS` confirmed, the choosing
+  countdown simply restarts instead of getting stuck. Players who arrive
+  during a game are queued for the next one and choose their board(s)
+  while they wait.
+- After a winner, the result shows for **5 seconds**, then everyone
+  still in the room is carried into the next round automatically: a
+  fresh stake is deducted, board choosing opens with the 30-second
+  countdown, and nobody has to rejoin. A player who cannot afford the
+  next stake sits out with a clear message (free top-up, then rejoin);
+  a lone player waits with their chosen board(s) until someone else
+  confirms. Your card(s) sit in the side column under Current Call,
+  next to the 1–75 board.
 - The server calls numbers for everybody at the same time. The 1–75 board,
   Current Call ball, recent balls, Game ID / Derash (prize pot) / Players /
   Stake / Called stats, players list, and Amharic waiting message all update
   live.
-- **Manual mode (default):** tap your numbers yourself when they are called.
-  **Automatic mode:** your card marks itself. Switch any time with the
+- **Manual mode (default):** tap your numbers yourself when they are
+  called, then press the big **BINGO!** button when you complete a line.
+  **Automatic mode:** your cards mark themselves and BINGO is claimed
+  automatically the moment a line completes (switching to Automatic
+  mid-game marks and claims at once). Switch any time with the
   Manual/Automatic switch, the Auto toggle, or the green Automatic button.
-- Complete a full line (row, column, or diagonal) and press the big
-  **BINGO!** button. The server checks your card, the called numbers, and
+- Complete a full line (row, column, or diagonal) on either board. The server checks your card, the called numbers, and
   your marks before paying the pot of demo points to the winner. The
   winner announcement shows the winner's name and board number.
 - Leaving before the game starts refunds your stake. Leaving mid-game
@@ -76,9 +93,9 @@ npm test
 | `HOST` | `0.0.0.0` | Interface to bind |
 | `DATA_FILE` | `./data/db.json` | Where balances/history are stored |
 | `MIN_PLAYERS` | `2` | Players needed before the countdown starts (`1` = solo testing) |
-| `COUNTDOWN_SECONDS` | `10` | Waiting-room countdown once enough players joined |
+| `COUNTDOWN_SECONDS` | `30` | Visible board-choosing countdown once enough players are in the room |
 | `CALL_INTERVAL_MS` | `4000` | Milliseconds between called numbers |
-| `RESET_SECONDS` | `8` | Pause on the result screen before the room resets |
+| `RESET_SECONDS` | `5` | Winner display before next round's board choosing opens |
 
 See `.env.example`. Note: the server does not read a `.env` file itself —
 set these in your host's environment settings, or pass them on the command

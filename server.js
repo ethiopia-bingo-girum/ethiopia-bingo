@@ -51,9 +51,9 @@ function createServer(options = {}) {
     store,
     config: {
       minPlayers: intEnv('MIN_PLAYERS', 2, options.minPlayers),
-      countdownMs: intEnv('COUNTDOWN_SECONDS', 10, options.countdownSeconds) * 1000,
+      countdownMs: intEnv('COUNTDOWN_SECONDS', 30, options.countdownSeconds) * 1000,
       callIntervalMs: intEnv('CALL_INTERVAL_MS', 4000, options.callIntervalMs),
-      resetMs: intEnv('RESET_SECONDS', 8, options.resetSeconds) * 1000,
+      resetMs: intEnv('RESET_SECONDS', 5, options.resetSeconds) * 1000,
       ...(options.rng ? { rng: options.rng } : {}),
     },
     onChange(roomId) {
@@ -206,6 +206,17 @@ function createServer(options = {}) {
           }
           case '/api/choose-board': {
             const result = manager.chooseBoard(
+              roomId, playerId,
+              typeof body.boardNumber === 'number' ? body.boardNumber : NaN,
+              {
+                mode: body.mode === 'add' || body.mode === 'replace' ? body.mode : null,
+                slot: Number.isInteger(body.slot) ? body.slot : null,
+              }
+            );
+            return sendJson(res, 200, { ...result, state: manager.roomState(roomId, playerId) });
+          }
+          case '/api/remove-board': {
+            const result = manager.removeBoard(
               roomId, playerId,
               typeof body.boardNumber === 'number' ? body.boardNumber : NaN
             );
