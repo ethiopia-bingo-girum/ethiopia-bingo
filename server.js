@@ -58,6 +58,11 @@ function createServer(options = {}) {
       countdownMs: (options.countdownSeconds !== undefined
         ? options.countdownSeconds
         : Math.max(30, intEnv('COUNTDOWN_SECONDS', 30))) * 1000,
+      // Once everyone confirmed, choosing shortens to this (5s) so
+      // the game starts quickly; explicit options (tests) win.
+      readyCountdownMs: (options.readyCountdownSeconds !== undefined
+        ? options.readyCountdownSeconds
+        : intEnv('READY_COUNTDOWN_SECONDS', 5)) * 1000,
       callIntervalMs: intEnv('CALL_INTERVAL_MS', 4000, options.callIntervalMs),
       resetMs: intEnv('RESET_SECONDS', 5, options.resetSeconds) * 1000,
       ...(options.rng ? { rng: options.rng } : {}),

@@ -24,9 +24,11 @@ points and can take a free top-up when their balance gets low.
 - Once at least `MIN_PLAYERS` (default 2) players are in the room, a
   visible **30-second board-choosing countdown** runs (server-synced, so
   everyone sees the same seconds); latecomers can still choose boards
-  during it. When it ends, the game starts with everyone who confirmed
-  board(s) — if fewer than `MIN_PLAYERS` confirmed, the choosing
-  countdown simply restarts instead of getting stuck. Players who arrive
+  during it. The countdown never loops: once everyone present has
+  confirmed board(s) it shortens to 5 seconds, and when it ends the
+  game starts — present players who never chose are auto-assigned one
+  random free board (one stake). Only with fewer than `MIN_PLAYERS`
+  present does the room simply wait, with no countdown. Players who arrive
   during a game are queued for the next one and choose their board(s)
   while they wait.
 - After a winner, the result shows for **5 seconds**, then everyone
@@ -35,7 +37,7 @@ points and can take a free top-up when their balance gets low.
   countdown, and nobody has to rejoin. A player who cannot afford the
   next stake sits out with a clear message (free top-up, then rejoin);
   a lone player waits with their chosen board(s) until someone else
-  confirms. Your card(s) sit in the side column under Current Call,
+  enters. Your card(s) sit in the side column under Current Call,
   next to the 1–75 board.
 - The server calls numbers for everybody at the same time. The 1–75 board,
   Current Call ball, recent balls, Game ID / Derash (prize pot) / Players /
@@ -94,6 +96,7 @@ npm test
 | `DATA_FILE` | `./data/db.json` | Where balances/history are stored |
 | `MIN_PLAYERS` | `2` | Players needed before the countdown starts (`1` = solo testing) |
 | `COUNTDOWN_SECONDS` | `30` | Visible board-choosing countdown once enough players are in the room |
+| `READY_COUNTDOWN_SECONDS` | `5` | Shortened countdown once everyone present has confirmed board(s) |
 | `CALL_INTERVAL_MS` | `4000` | Milliseconds between called numbers |
 | `RESET_SECONDS` | `5` | Winner display before next round's board choosing opens |
 
