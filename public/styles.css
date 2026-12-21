@@ -32,7 +32,7 @@ body {
   color: var(--ink);
 }
 
-#app { max-width: 480px; margin: 0 auto; padding-bottom: 80px; }
+#app { max-width: 480px; margin: 0 auto; padding-bottom: 170px; }
 
 /* Banner */
 .banner {
@@ -281,7 +281,7 @@ main { padding: 14px 12px; }
 
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: 94px; width: calc(100% - 32px); max-width: 448px;
+  bottom: 196px; width: calc(100% - 32px); max-width: 448px;
   background: #111827; color: #fff; border: 1px solid var(--violet); border-radius: 12px;
   padding: 13px 16px; font-weight: 700; text-align: center; z-index: 20;
   box-shadow: 0 8px 24px rgba(0,0,0,.5);
@@ -308,7 +308,7 @@ main { padding: 14px 12px; }
 .picker-btn.random { background: linear-gradient(135deg, #2dd4bf, var(--teal)); }
 .board-grid {
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px;
-  max-height: 264px; overflow-y: auto; padding: 2px;
+  max-height: 228px; overflow-y: auto; padding: 2px;
   -webkit-overflow-scrolling: touch;
 }
 .board-num {
@@ -343,3 +343,56 @@ main { padding: 14px 12px; }
 }
 .board-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .board-actions .picker-btn { flex: 1; min-width: 0; }
+
+/* Sticky choosing action bar: Confirm / Add second board always visible
+   above the bottom nav, so choosing never needs scrolling. */
+.action-bar {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  width: calc(100% - 16px); max-width: 464px;
+  background: linear-gradient(180deg, #3b2478, var(--panel-2));
+  border: 2px solid var(--gold); border-radius: 16px;
+  padding: 10px; z-index: 15;
+  box-shadow: 0 10px 28px rgba(0,0,0,.6);
+}
+.action-text {
+  text-align: center; font-weight: 900; font-size: 15px; color: #fcd34d;
+  margin-bottom: 8px;
+}
+.action-text:last-child { margin-bottom: 0; }
+.action-buttons { display: flex; gap: 8px; }
+.action-buttons:empty { display: none; }
+.action-main {
+  flex: 1; border: 0; cursor: pointer; color: #fff;
+  border-radius: 13px; padding: 16px 8px;
+  font-size: 18px; font-weight: 900;
+  background: linear-gradient(135deg, #2dd4bf, var(--teal));
+  box-shadow: 0 5px 16px rgba(13,148,136,.5), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.action-main.add { background: linear-gradient(135deg, #f59e0b, #ea580c); }
+.action-main:disabled { opacity: .5; }
+.action-secondary {
+  border: 1px solid var(--line); cursor: pointer; color: #fff;
+  background: var(--bg-2); border-radius: 13px; padding: 16px 14px;
+  font-size: 16px; font-weight: 900;
+}
+
+/* Multi-select boards: gold with 1/2 order badges, previews side by side */
+.board-num { position: relative; }
+.board-num.selected {
+  background: var(--gold); color: #451a03; border-color: #fcd34d;
+  outline: 2px solid #fff; outline-offset: -2px; font-weight: 900;
+}
+.sel-badge {
+  position: absolute; top: -6px; right: -4px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: #dc2626; color: #fff; font-size: 11px; font-weight: 900;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #fff; z-index: 1;
+}
+.preview-cards {
+  display: grid; gap: 10px; margin-top: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.preview-one-title { font-weight: 900; color: #fcd34d; margin-bottom: 2px; }
+.preview-cards .preview-card { max-width: none; margin: 0; }

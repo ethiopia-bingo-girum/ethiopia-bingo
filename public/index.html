@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Girum Bingo</title>
-  <link rel="stylesheet" href="/styles.css">
+  <!-- Version query busts Telegram web-view caches after each update;
+       bump it whenever app.js/styles.css change. -->
+  <link rel="stylesheet" href="/styles.css?v=20261221c">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -44,7 +46,7 @@
 
           <div id="board-picker" class="board-picker" hidden>
             <h3 id="picker-title">Choose your board (1–600)</h3>
-            <p class="hint" id="picker-hint">Tap a free board number to see its card, then confirm. Taken boards are grey. You can play 1 or 2 boards — each board costs one stake.</p>
+            <p class="hint" id="picker-hint">Tap 1 or 2 board numbers — both stay selected — then Confirm. Each board costs one stake. Taken boards are grey.</p>
             <div class="picker-controls">
               <input id="board-search" type="number" inputmode="numeric" min="1" max="600" placeholder="Type № e.g. 123">
               <button id="board-jump" type="button" class="picker-btn">Show</button>
@@ -53,7 +55,7 @@
             <div id="board-grid" class="board-grid" aria-label="Board numbers 1 to 600"></div>
             <div id="board-preview" class="board-preview" hidden>
               <div id="preview-title" class="preview-title"></div>
-              <div id="preview-card" class="my-card preview-card"></div>
+              <div id="preview-card" class="preview-cards"></div>
               <button id="board-confirm" type="button" class="big-btn join-btn">Confirm board &amp; play</button>
             </div>
           </div>
@@ -149,8 +151,20 @@
       <button type="button" data-view="profile" class="nav-btn">👤<span>Profile</span></button>
     </nav>
 
+    <!-- Sticky choosing action bar: Confirm / Add second board are
+         always visible above the bottom nav, no scrolling needed. -->
+    <div id="action-bar" class="action-bar" hidden>
+      <div id="action-text" class="action-text"></div>
+      <div class="action-buttons">
+        <button id="action-confirm" type="button" class="action-main" hidden>Confirm board</button>
+        <button id="action-add" type="button" class="action-main add" hidden>➕ Add second board</button>
+        <button id="action-ready" type="button" class="action-secondary" hidden>Ready ✓</button>
+        <button id="action-cancel" type="button" class="action-secondary" hidden>Cancel</button>
+      </div>
+    </div>
+
     <div id="toast" class="toast" hidden></div>
   </div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261221c"></script>
 </body>
 </html>

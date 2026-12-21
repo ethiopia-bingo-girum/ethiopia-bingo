@@ -40,11 +40,15 @@ let lastCalledCount = 0;
 let lastGameId = null;
 let announcedWinnerGameId = null;
 let countdownTimer = null;
-let selectedBoard = null;   // board shown in the picker preview
+let selectedBoards = [];    // boards tapped in the picker (up to 2, both stay selected)
+const boardCardCache = new Map();
 let pickerTakenKey = '';    // avoid rebuilding the 600-button grid needlessly
 let pickerMode = null;      // null | 'add' | 'change' (picker opened on purpose)
 let autoPlayInFlight = false;
 let autoClaimedGameId = null;
+let readyDismissedKey = null; // "Ready ✓" tapped for this choosing round
+let confirmInFlight = false;
+let clockOffsetMs = 0; // serverNow - phone clock, for true countdown display
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
@@ -263,7 +267,7 @@ async function joinRoom(roomId) {
     lastCalledCount = 0;
     lastGameId = null;
     autoClaimedGameId = null;
-    selectedBoard = null;
+    selectedBoards = [];
     pickerMode = null;
     pickerTakenKey = '';
     $('lobby').hidden = true;
@@ -297,6 +301,7 @@ function ballClass(n) {
 
 function renderRoom(state) {
   roomState = state;
+  if (state.serverNow) clockOffsetMs = state.serverNow - Date.now();
   const calledSet = new Set(state.called);
 
   $('stat-game').textContent = state.gameId || '–';
@@ -420,6 +425,7 @@ function renderRoom(state) {
   $('change-board-btn').hidden = myBoards.length !== 1;
 
   renderBoardPicker(state);
+  renderActionBar(state);
 
   $('join-next').hidden = !(
     (state.phase === 'waiting' || state.phase === 'countdown') &&
@@ -461,8 +467,11 @@ function updateWaitingText() {
   const el = $('waiting-text');
   const s = roomState;
   if (s.phase === 'countdown' && s.countdownEndsAt) {
-    // Server-synced 30-second board-choosing countdown.
-    const secs = Math.max(0, Math.ceil((s.countdownEndsAt - Date.now()) / 1000));
+    // Server-synced 30-second board-choosing countdown. Use the
+    // server clock offset so a skewed phone clock cannot make it
+    // look like a short looping countdown.
+    const remaining = Math.ceil((s.countdownEndsAt - (Date.now() + clockOffsetMs)) / 1000);
+    const secs = Math.min(s.countdownSeconds || 30, Math.max(0, remaining));
     el.textContent = s.you.needsBoard
       ? `ቦርድዎን ይምረጡ! Choose your board(s) — game starts in ${secs}s`
       : `ጨዋታው በ ${secs} ሰከንድ ይጀምራል… Game starts in ${secs}s (${s.confirmedPlayers} ready — you can still add/change boards)`;
@@ -598,46 +607,111 @@ async function onCardTap(number, cell) {
 }
 
 
-// ---- board picker (choose board 1-600) ----
+// ---- board picker (choose board 1-600, multi-select up to 2) ----
+// Like the original game: tap TWO board numbers, both stay selected
+// (gold, with 1/2 badges), then confirm both together with one button.
 function relevantTakenBoards(state) {
   return state.you.inWaiting && !state.you.inGame
     ? state.nextTakenBoards || []
     : state.takenBoards || [];
 }
 
+/** How many boards can be tapped right now (2 fresh, 1 when adding). */
+function maxSelectable(state) {
+  if (pickerMode === 'change') return 1;
+  const existing = (state.you.boardNumbers || []).length;
+  return Math.max(0, (state.maxBoards || 2) - existing);
+}
+
+function confirmLabel(state) {
+  const k = selectedBoards.length;
+  const list = selectedBoards.map((n) => `№ ${n}`).join(' + ');
+  if (pickerMode === 'change') return `✓ Change to Board ${list}`;
+  if (pickerMode === 'add') return `✓ Add Board ${list} (+${state.stake * k} pts)`;
+  return `✓ Confirm ${k} board${k > 1 ? 's' : ''} ${list} (${state.stake * k} pts)`;
+}
+
 function renderBoardPicker(state) {
   const picker = $('board-picker');
   const show = state.you.needsBoard || (pickerMode && state.you.canChooseBoards);
   picker.hidden = !show;
-  if (!show) { selectedBoard = null; pickerMode = null; pickerTakenKey = ''; return; }
+  if (!show) { selectedBoards = []; pickerMode = null; pickerTakenKey = ''; return; }
+  // If a board I selected was just taken by someone else, drop it from
+  // the selection so Confirm never points at a dead board.
+  const stillFree = selectedBoards.filter((n) =>
+    !relevantTakenBoards(state).includes(n) &&
+    !(state.you.boardNumbers || []).includes(n));
+  if (stillFree.length !== selectedBoards.length) {
+    selectedBoards = stillFree;
+    renderPreviews();
+  }
+  const boardCount = (state.you.boardNumbers || []).length;
+  const maxBoards = state.maxBoards || 2;
   $('picker-title').textContent =
-    pickerMode === 'add'
+    (pickerMode === 'add'
       ? `Choose your SECOND board (1–600) — +${state.stake} pts`
       : pickerMode === 'change'
         ? 'Change your board (1–600) — free'
         : state.you.inWaiting
-          ? 'Choose your board for the next game (1–600)'
-          : 'Choose your board (1–600)';
+          ? 'Choose your boards for the next game (1–600)'
+          : 'Choose your boards (1–600)') +
+    ` · Boards: ${boardCount} of ${maxBoards}`;
+  $('picker-hint').textContent = pickerMode === 'change'
+    ? 'Tap a free board number, then Confirm. Taken boards are grey.'
+    : `Tap 1 or 2 board numbers — both stay selected — then Confirm. Each board costs ${state.stake} pts. Taken boards are grey.`;
   const taken = relevantTakenBoards(state);
   const mine = state.you.boardNumbers || [];
-  const key = `${state.you.inWaiting ? 'next' : 'now'}:${pickerMode || ''}:${taken.join(',')}:${mine.join(',')}:${selectedBoard || ''}`;
+  const key = `${state.you.inWaiting ? 'next' : 'now'}:${pickerMode || ''}:${taken.join(',')}:${mine.join(',')}:${selectedBoards.join(',')}`;
   if (key === pickerTakenKey) return;
   pickerTakenKey = key;
   const takenSet = new Set(taken);
   const mineSet = new Set(mine);
   let html = '';
   for (let n = 1; n <= (state.boardCount || 600); n++) {
-    const cls = mineSet.has(n) ? 'mine' : takenSet.has(n) ? 'taken' : n === selectedBoard ? 'selected' : '';
+    const selIdx = selectedBoards.indexOf(n);
+    const cls = mineSet.has(n) ? 'mine' : takenSet.has(n) ? 'taken' : selIdx >= 0 ? 'selected' : '';
     const disabled = takenSet.has(n) || mineSet.has(n);
-    html += `<button type="button" class="board-num ${cls}" data-board="${n}" ${disabled ? 'disabled' : ''}>${n}</button>`;
+    const badge = selIdx >= 0 ? `<span class="sel-badge">${selIdx + 1}</span>` : '';
+    html += `<button type="button" class="board-num ${cls}" data-board="${n}" ${disabled ? 'disabled' : ''}>${n}${badge}</button>`;
   }
   $('board-grid').innerHTML = html;
   document.querySelectorAll('[data-board]').forEach((btn) => {
-    btn.addEventListener('click', () => previewBoard(Number(btn.dataset.board)));
+    btn.addEventListener('click', () => toggleBoard(Number(btn.dataset.board)));
   });
 }
 
-async function previewBoard(n) {
+async function boardCard(n) {
+  if (!boardCardCache.has(n)) {
+    const { card } = await api(`/api/board?boardNumber=${n}`);
+    boardCardCache.set(n, card);
+  }
+  return boardCardCache.get(n);
+}
+
+/** Show preview cards for every selected board (1 or 2). */
+async function renderPreviews() {
+  const box = $('board-preview');
+  if (!selectedBoards.length || !roomState) { box.hidden = true; return; }
+  const cards = await Promise.all(selectedBoards.map(boardCard));
+  // Selection may have changed while fetching.
+  if (!selectedBoards.length) { box.hidden = true; return; }
+  $('preview-title').textContent =
+    `Selected: ${selectedBoards.map((n) => `Board № ${n}`).join('  +  ')}`;
+  $('preview-card').innerHTML = selectedBoards.map((n, i) => {
+    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
+    cards[i].forEach((row) => row.forEach((v) => {
+      html += v === 0
+        ? '<button type="button" class="card-cell free" disabled>FREE</button>'
+        : `<button type="button" class="card-cell" disabled>${v}</button>`;
+    }));
+    return `<div class="preview-one"><div class="preview-one-title">Board № ${n}</div><div class="my-card preview-card">${html}</div></div>`;
+  }).join('');
+  $('board-confirm').textContent = confirmLabel(roomState);
+  box.hidden = false;
+}
+
+/** Tap a board number: select it (first stays selected), tap again to unselect. */
+function toggleBoard(n) {
   if (!roomState) return;
   if (!Number.isInteger(n) || n < 1 || n > (roomState.boardCount || 600)) {
     toast('Board number must be from 1 to 600.');
@@ -651,65 +725,63 @@ async function previewBoard(n) {
     toast(`Board № ${n} is already taken. Please choose another board.`);
     return;
   }
-  try {
-    const { card } = await api(`/api/board?boardNumber=${n}`);
-    selectedBoard = n;
-    pickerTakenKey = ''; // re-render grid highlight
-    $('preview-title').textContent = `Board № ${n}`;
-    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
-    card.forEach((row) => row.forEach((v) => {
-      html += v === 0
-        ? '<button type="button" class="card-cell free" disabled>FREE</button>'
-        : `<button type="button" class="card-cell" disabled>${v}</button>`;
-    }));
-    $('preview-card').innerHTML = html;
-    $('board-confirm').textContent =
-      pickerMode === 'add'
-        ? `Add Board № ${n} as second board (+${roomState.stake} pts)`
-        : pickerMode === 'change'
-          ? `Change to Board № ${n} & play`
-          : `Confirm Board № ${n} & play`;
-    $('board-preview').hidden = false;
-    renderBoardPicker(roomState);
-    const btn = document.querySelector(`[data-board="${n}"]`);
-    if (btn) btn.scrollIntoView({ block: 'nearest' });
-  } catch (e) { toast(e.message); }
+  const idx = selectedBoards.indexOf(n);
+  if (idx >= 0) {
+    selectedBoards.splice(idx, 1);
+  } else if (selectedBoards.length >= maxSelectable(roomState)) {
+    toast(`You can choose ${roomState.maxBoards || 2} boards. Tap a selected board to unselect it first.`);
+    return;
+  } else {
+    selectedBoards.push(n);
+  }
+  pickerTakenKey = ''; // re-render grid highlights/badges
+  renderBoardPicker(roomState);
+  renderPreviews().catch((e) => toast(e.message));
+  // Big sticky Confirm button above the bottom nav: no scrolling needed.
+  renderActionBar(roomState);
 }
 
-$('board-jump').addEventListener('click', () => previewBoard(Number($('board-search').value)));
+$('board-jump').addEventListener('click', () => toggleBoard(Number($('board-search').value)));
 $('board-search').addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter') previewBoard(Number($('board-search').value));
+  if (ev.key === 'Enter') toggleBoard(Number($('board-search').value));
 });
 $('board-random').addEventListener('click', () => {
   if (!roomState) return;
-  const taken = new Set(relevantTakenBoards(roomState));
+  const taken = new Set([...relevantTakenBoards(roomState), ...selectedBoards,
+    ...(roomState.you.boardNumbers || [])]);
   const free = [];
   for (let n = 1; n <= (roomState.boardCount || 600); n++) if (!taken.has(n)) free.push(n);
   if (!free.length) { toast('All boards are taken!'); return; }
-  previewBoard(free[Math.floor(Math.random() * free.length)]);
+  toggleBoard(free[Math.floor(Math.random() * free.length)]);
 });
-$('board-confirm').addEventListener('click', async () => {
-  if (!selectedBoard) return;
-  const chosen = selectedBoard;
+
+async function confirmSelectedBoards() {
+  if (!selectedBoards.length || confirmInFlight) return;
+  confirmInFlight = true;
+  $('board-confirm').disabled = true;
+  $('action-confirm').disabled = true;
+  const chosen = selectedBoards.slice();
   const chosenMode = pickerMode;
   try {
-    const { state } = await api('/api/choose-board', {
-      ...me(), roomId: currentRoomId, boardNumber: chosen,
+    // Atomic: both boards are taken+charged together, or neither.
+    const { state } = await api('/api/choose-boards', {
+      ...me(), roomId: currentRoomId, boardNumbers: chosen,
       ...(chosenMode ? { mode: chosenMode } : {}),
     });
-    selectedBoard = null;
+    selectedBoards = [];
     pickerMode = null;
     pickerTakenKey = '';
     $('board-preview').hidden = true;
     renderRoom(state);
     toast(
-      chosenMode === 'add'
-        ? `Board № ${chosen} added — you play two boards. Good luck! 🍀`
-        : `Board № ${chosen} is yours. Good luck! 🍀`
+      `Board${state.you.boardNumbers.length > 1 ? 's' : ''} ` +
+      `${state.you.boardNumbers.map((n) => `№ ${n}`).join(' + ')} ` +
+      `${state.you.boardNumbers.length > 1 ? 'are' : 'is'} yours. Good luck! 🍀`
     );
   } catch (e) {
     toast(e.message);
-    // Someone may have taken it first: refresh so the grid is truthful.
+    // One may have been taken first: refresh so the grid is truthful
+    // (the stale selection is dropped, the other stays selected).
     try {
       const state = await api(
         `/api/room?roomId=${encodeURIComponent(currentRoomId)}&playerId=${encodeURIComponent(playerId)}`
@@ -717,7 +789,91 @@ $('board-confirm').addEventListener('click', async () => {
       pickerTakenKey = '';
       renderRoom(state);
     } catch (_) { /* keep current view */ }
+  } finally {
+    confirmInFlight = false;
+    $('board-confirm').disabled = false;
+    $('action-confirm').disabled = false;
+    if (roomState) renderActionBar(roomState);
   }
+}
+$('board-confirm').addEventListener('click', confirmSelectedBoards);
+$('action-confirm').addEventListener('click', confirmSelectedBoards);
+
+/**
+ * Sticky choosing action bar, fixed above the bottom nav so the next
+ * step is always visible on a phone without scrolling:
+ *   tap numbers -> big Confirm -> big Add second board / Ready.
+ */
+function renderActionBar(state) {
+  const bar = $('action-bar');
+  const hide = () => { bar.hidden = true; };
+  if (!state || (!state.you.inGame && !state.you.inWaiting)) return hide();
+  const count = (state.you.boardNumbers || []).length;
+  const max = state.maxBoards || 2;
+  const boardsLabel = `Boards: ${count} of ${max}`;
+  const pickerOpen = state.you.needsBoard || (pickerMode && state.you.canChooseBoards);
+  const readyKey =
+    `${state.gameId}:${state.you.inWaiting ? 'next' : 'now'}:${(state.you.boardNumbers || []).join(',')}`;
+
+  $('action-confirm').hidden = true;
+  $('action-add').hidden = true;
+  $('action-ready').hidden = true;
+  $('action-cancel').hidden = true;
+
+  if (selectedBoards.length && pickerOpen) {
+    $('action-text').textContent =
+      `Selected ${selectedBoards.map((n) => `№ ${n}`).join(' + ')} · ${boardsLabel}` +
+      (selectedBoards.length < maxSelectable(state) && pickerMode !== 'change'
+        ? ' — tap one more, or Confirm' : '');
+    $('action-confirm').textContent = confirmLabel(state);
+    $('action-confirm').hidden = false;
+    $('action-cancel').hidden = false;
+  } else if (pickerMode && state.you.canChooseBoards) {
+    $('action-text').textContent =
+      (pickerMode === 'add' ? '👇 Tap a number for your SECOND board' : '👇 Tap a new board number') +
+      ` · ${boardsLabel}`;
+    $('action-cancel').hidden = false;
+  } else if (state.you.needsBoard) {
+    $('action-text').textContent =
+      `👇 Tap 1 or 2 board numbers above, then Confirm · ${boardsLabel}`;
+  } else if (state.you.canChooseBoards && count === 1 && state.you.canAddBoard &&
+             readyDismissedKey !== readyKey) {
+    $('action-text').textContent =
+      `Board № ${state.you.boardNumbers[0]} ✓ · ${boardsLabel} — add one more?`;
+    $('action-add').textContent = `➕ Add second board (+${state.stake} pts)`;
+    $('action-add').hidden = false;
+    $('action-ready').hidden = false;
+  } else if (state.you.canChooseBoards && count >= max) {
+    $('action-text').textContent = `${boardsLabel} ✓ Ready — good luck! 🍀`;
+  } else {
+    return hide();
+  }
+  bar.hidden = false;
+}
+
+function openPicker(mode) {
+  pickerMode = mode;
+  selectedBoards = [];
+  pickerTakenKey = '';
+  $('board-preview').hidden = true;
+  if (roomState) renderRoom(roomState);
+  $('board-picker').scrollIntoView({ block: 'start' });
+}
+function cancelPicker() {
+  pickerMode = null;
+  selectedBoards = [];
+  pickerTakenKey = '';
+  $('board-preview').hidden = true;
+  if (roomState) renderRoom(roomState);
+}
+$('action-add').addEventListener('click', () => openPicker('add'));
+$('action-cancel').addEventListener('click', cancelPicker);
+$('action-ready').addEventListener('click', () => {
+  if (!roomState) return;
+  readyDismissedKey =
+    `${roomState.gameId}:${roomState.you.inWaiting ? 'next' : 'now'}:${(roomState.you.boardNumbers || []).join(',')}`;
+  renderActionBar(roomState);
+  toast('Ready ✓ Waiting for the game to start.');
 });
 
 function setMode(next) {
@@ -735,22 +891,8 @@ function setMode(next) {
     if (mode === 'automatic') automaticPlay(roomState);
   }
 }
-$('add-board-btn').addEventListener('click', () => {
-  pickerMode = 'add';
-  selectedBoard = null;
-  pickerTakenKey = '';
-  $('board-preview').hidden = true;
-  if (roomState) renderRoom(roomState);
-  $('board-picker').scrollIntoView({ block: 'start' });
-});
-$('change-board-btn').addEventListener('click', () => {
-  pickerMode = 'change';
-  selectedBoard = null;
-  pickerTakenKey = '';
-  $('board-preview').hidden = true;
-  if (roomState) renderRoom(roomState);
-  $('board-picker').scrollIntoView({ block: 'start' });
-});
+$('add-board-btn').addEventListener('click', () => openPicker('add'));
+$('change-board-btn').addEventListener('click', () => openPicker('change'));
 $('mode-manual').addEventListener('click', () => setMode('manual'));
 $('mode-automatic').addEventListener('click', () => setMode('automatic'));
 $('auto-toggle').addEventListener('click', () => setMode(mode === 'automatic' ? 'manual' : 'automatic'));
@@ -800,7 +942,8 @@ $('leave-btn').addEventListener('click', async () => {
   eventSource = null;
   currentRoomId = null;
   roomState = null;
-  selectedBoard = null;
+  $('action-bar').hidden = true;
+  selectedBoards = [];
   pickerMode = null;
   pickerTakenKey = '';
   $('room').hidden = true;
