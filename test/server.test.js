@@ -1,0 +1,85 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createServer } = require('../server');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('server serves the page and runs a real two-player room over HTTP + SSE', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-srv-'));
+  const { server, manager } = createServer({
+    dataFile: path.join(dir, 'db.json'),
+    minPlayers: 2,
+    countdownSeconds: 0.05,
+    callIntervalMs: 25,
+    resetSeconds: 0.05,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // Page loads and is Girum Bingo, demo-labelled.
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /Girum Bingo/);
+    assert.match(page, /Choose Your Stake/);
+    assert.match(page, /telegram-web-app\.js/);
+
+    const post = async (p, body) => {
+      const res = await fetch(`${base}${p}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, data: await res.json() };
+    };
+
+    // Two real players join the same room.
+    const a = await post('/api/join', { roomId: 'room-10-1', playerId: 'alice', name: 'Alice' });
+    assert.equal(a.status, 200);
+    assert.equal(a.data.state.you.balance, 990);
+    const b = await post('/api/join', { roomId: 'room-10-1', playerId: 'bob', name: 'Bob' });
+    assert.equal(b.status, 200);
+    assert.equal(b.data.state.players.length, 2);
+    // Different cards for different players.
+    assert.notDeepEqual(a.data.state.you.card, b.data.state.you.card);
+
+    // SSE stream delivers live state.
+    const ac = new AbortController();
+    const sse = await fetch(`${base}/api/events?roomId=room-10-1&playerId=alice`, {
+      signal: ac.signal,
+    });
+    assert.match(sse.headers.get('content-type'), /text\/event-stream/);
+    const reader = sse.body.getReader();
+    const first = await reader.read();
+    const firstText = new TextDecoder().decode(first.value);
+    assert.match(firstText, /event: state/);
+    ac.abort();
+
+    // Numbers get called for everyone in the room.
+    let state;
+    for (let i = 0; i < 50; i++) {
+      await sleep(50);
+      state = await (await fetch(`${base}/api/room?roomId=room-10-1&playerId=bob`)).json();
+      if (state.phase === 'playing' && state.called.length >= 3) break;
+    }
+    assert.equal(state.phase, 'playing');
+    assert.ok(state.called.length >= 3);
+    assert.equal(state.currentCall, state.called[state.called.length - 1]);
+
+    // A premature bingo claim is rejected by the server.
+    const claim = await post('/api/claim', { roomId: 'room-10-1', playerId: 'bob' });
+    assert.equal(claim.status, 400);
+    assert.match(claim.data.error, /Not bingo yet/);
+
+    // Lobby reflects balances and rooms.
+    const lobby = await (await fetch(`${base}/api/lobby?playerId=alice&name=Alice`)).json();
+    assert.equal(lobby.balance, 990);
+    assert.equal(lobby.rooms.length, 3);
+  } finally {
+    manager.close();
+    await new Promise((r) => server.close(r));
+  }
+});
