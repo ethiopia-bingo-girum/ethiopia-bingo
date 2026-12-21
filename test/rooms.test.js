@@ -97,6 +97,26 @@ test('full game: countdown, calls, invalid claim, valid claim, prize and history
   assert.equal(store.peekPlayer('alice').history[0].delta, 10);
   assert.equal(store.peekPlayer('bob').history[0].result, 'lose');
 
+  // Winner display state: EVERY player (not just the winner) gets the
+  // winning board in front — name, board number, full card, winning
+  // line, marked/called numbers, prize, and display timing.
+  const bobView = manager.roomState('room-10-1', 'bob');
+  assert.equal(bobView.phase, 'finished');
+  assert.equal(bobView.winner.name, 'Alice');
+  assert.equal(bobView.winner.boardNumber, 123);
+  assert.equal(bobView.winner.prize, 20);
+  assert.deepEqual(bobView.winner.card, aliceEntry.boards[0].card);
+  assert.deepEqual(bobView.winner.line, [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]]);
+  assert.deepEqual(bobView.winner.marked.slice().sort((a, b) => a - b),
+    row.slice().sort((a, b) => a - b));
+  assert.deepEqual(bobView.winner.called, row);
+  assert.ok(bobView.winner.displayEndsAt > Date.now());
+  assert.equal(bobView.winner.displaySeconds, 0); // test resetMs is 20ms
+  // The winning line cells hold exactly the called/marked row numbers.
+  for (const [r, c] of bobView.winner.line) {
+    assert.ok(bobView.winner.called.includes(bobView.winner.card[r][c]));
+  }
+
   // After the winner display, BOTH players are carried into the next
   // round automatically: fresh stake deducted, boards chosen again,
   // choosing countdown running — nobody is dropped or stuck.
