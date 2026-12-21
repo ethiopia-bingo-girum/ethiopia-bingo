@@ -38,6 +38,8 @@ let soundOn = true;
 let balanceHidden = localStorage.getItem('gb_hide_balance') === '1';
 let lastCalledCount = 0;
 let countdownTimer = null;
+let selectedBoard = null;   // board shown in the picker preview
+let pickerTakenKey = '';    // avoid rebuilding the 600-button grid needlessly
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
@@ -191,6 +193,8 @@ async function joinRoom(roomId) {
     const { state } = await api('/api/join', { ...me(), roomId });
     currentRoomId = roomId;
     lastCalledCount = 0;
+    selectedBoard = null;
+    pickerTakenKey = '';
     $('lobby').hidden = true;
     $('room').hidden = false;
     connectEvents(roomId);
@@ -260,7 +264,7 @@ function renderRoom(state) {
     (a.toBingo === null ? 99 : a.toBingo) - (b.toBingo === null ? 99 : b.toBingo));
   $('players-list').innerHTML = sorted.map((p) => `
     <div class="player-row ${p.isYou ? 'you' : ''}">
-      <span>${esc(p.name)}${p.isYou ? ' (you)' : ''}</span>
+      <span>${esc(p.name)}${p.isYou ? ' (you)' : ''}${p.boardNumber ? ` · № ${p.boardNumber}` : ' · choosing…'}</span>
       <span class="player-needs ${p.toBingo !== null && p.toBingo <= 1 ? 'close' : ''}">${
         state.phase === 'playing' && p.toBingo !== null
           ? p.toBingo === 0 ? 'BINGO!' : `needs ${p.toBingo}`
@@ -274,6 +278,9 @@ function renderRoom(state) {
       ? state.winner.line.map(([r, c]) => `${r},${c}`)
       : []
   );
+  $('card-title').textContent = state.you.boardNumber
+    ? `Your Card · Board № ${state.you.boardNumber}`
+    : 'Your Card';
   if (state.you.card) {
     let html = LETTERS.map((l) => `<div class="card-col-head">${l}</div>`).join('');
     state.you.card.forEach((row, r) => {
@@ -294,7 +301,9 @@ function renderRoom(state) {
       cell.addEventListener('click', () => onCardTap(Number(cell.dataset.number), cell));
     });
     $('card-hint').textContent =
-      state.phase === 'playing'
+      state.you.inWaiting && state.you.boardNumber
+        ? `Board № ${state.you.boardNumber} is yours for the next game.`
+        : state.phase === 'playing'
         ? mode === 'manual'
           ? 'Manual mode: tap a number when it is called.'
           : 'Automatic mode: your card marks itself.'
@@ -302,11 +311,17 @@ function renderRoom(state) {
           ? 'You are queued for the next game.'
           : 'Your card is ready. The game starts soon.';
   } else {
-    $('my-card').innerHTML = '<p class="hint" style="grid-column:1/-1;text-align:center">Join the game to get your card.</p>';
+    $('my-card').innerHTML = `<p class="hint" style="grid-column:1/-1;text-align:center">${
+      state.you.needsBoard ? 'Choose your board number above (1–600).' : 'Join the game to get your card.'
+    }</p>`;
     $('card-hint').textContent = state.you.inWaiting
-      ? 'A game is running — you are queued for the next game.'
+      ? state.you.boardNumber
+        ? `Board № ${state.you.boardNumber} is yours for the next game.`
+        : 'A game is running — choose your board for the next game.'
       : '';
   }
+
+  renderBoardPicker(state);
 
   $('join-next').hidden = !(state.phase === 'waiting' && !state.you.inGame && !state.you.inWaiting);
   $('bingo-btn').disabled = !(state.phase === 'playing' && state.you.inGame);
@@ -331,8 +346,10 @@ function updateWaitingText() {
   if (!roomState) return;
   const el = $('waiting-text');
   const s = roomState;
-  if (s.phase === 'waiting') {
-    el.textContent = `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… (${s.players.length}/${s.minPlayers} players)`;
+  if (s.you.needsBoard) {
+    el.textContent = 'ቦርድዎን ይምረጡ — Choose your board (1–600) to play.';
+  } else if (s.phase === 'waiting') {
+    el.textContent = `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… (${s.confirmedPlayers}/${s.minPlayers} players ready)`;
   } else if (s.phase === 'countdown') {
     const secs = Math.max(0, Math.ceil((s.countdownEndsAt - Date.now()) / 1000));
     el.textContent = `ጨዋታው በ ${secs} ሰከንድ ይጀምራል… Game starts in ${secs}s`;
@@ -370,6 +387,103 @@ async function onCardTap(number, cell) {
     await api('/api/mark', { ...me(), roomId: currentRoomId, number });
   } catch (e) { toast(e.message); }
 }
+
+
+// ---- board picker (choose board 1-600) ----
+function relevantTakenBoards(state) {
+  return state.you.inWaiting && !state.you.inGame
+    ? state.nextTakenBoards || []
+    : state.takenBoards || [];
+}
+
+function renderBoardPicker(state) {
+  const picker = $('board-picker');
+  const show = state.you.needsBoard;
+  picker.hidden = !show;
+  if (!show) { selectedBoard = null; pickerTakenKey = ''; return; }
+  $('picker-title').textContent = state.you.inWaiting
+    ? 'Choose your board for the next game (1–600)'
+    : 'Choose your board (1–600)';
+  const taken = relevantTakenBoards(state);
+  const key = `${state.you.inWaiting ? 'next' : 'now'}:${taken.join(',')}:${selectedBoard || ''}`;
+  if (key === pickerTakenKey) return;
+  pickerTakenKey = key;
+  const takenSet = new Set(taken);
+  let html = '';
+  for (let n = 1; n <= (state.boardCount || 600); n++) {
+    const cls = takenSet.has(n) ? 'taken' : n === selectedBoard ? 'selected' : '';
+    html += `<button type="button" class="board-num ${cls}" data-board="${n}" ${takenSet.has(n) ? 'disabled' : ''}>${n}</button>`;
+  }
+  $('board-grid').innerHTML = html;
+  document.querySelectorAll('[data-board]').forEach((btn) => {
+    btn.addEventListener('click', () => previewBoard(Number(btn.dataset.board)));
+  });
+}
+
+async function previewBoard(n) {
+  if (!roomState) return;
+  if (!Number.isInteger(n) || n < 1 || n > (roomState.boardCount || 600)) {
+    toast('Board number must be from 1 to 600.');
+    return;
+  }
+  if (relevantTakenBoards(roomState).includes(n)) {
+    toast(`Board № ${n} is already taken. Please choose another board.`);
+    return;
+  }
+  try {
+    const { card } = await api(`/api/board?boardNumber=${n}`);
+    selectedBoard = n;
+    pickerTakenKey = ''; // re-render grid highlight
+    $('preview-title').textContent = `Board № ${n}`;
+    let html = LETTERS.map((l) => `<div class="card-col-head">${l}</div>`).join('');
+    card.forEach((row) => row.forEach((v) => {
+      html += v === 0
+        ? '<button type="button" class="card-cell free" disabled>FREE</button>'
+        : `<button type="button" class="card-cell" disabled>${v}</button>`;
+    }));
+    $('preview-card').innerHTML = html;
+    $('board-confirm').textContent = `Confirm Board № ${n} & play`;
+    $('board-preview').hidden = false;
+    renderBoardPicker(roomState);
+    const btn = document.querySelector(`[data-board="${n}"]`);
+    if (btn) btn.scrollIntoView({ block: 'nearest' });
+  } catch (e) { toast(e.message); }
+}
+
+$('board-jump').addEventListener('click', () => previewBoard(Number($('board-search').value)));
+$('board-search').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') previewBoard(Number($('board-search').value));
+});
+$('board-random').addEventListener('click', () => {
+  if (!roomState) return;
+  const taken = new Set(relevantTakenBoards(roomState));
+  const free = [];
+  for (let n = 1; n <= (roomState.boardCount || 600); n++) if (!taken.has(n)) free.push(n);
+  if (!free.length) { toast('All boards are taken!'); return; }
+  previewBoard(free[Math.floor(Math.random() * free.length)]);
+});
+$('board-confirm').addEventListener('click', async () => {
+  if (!selectedBoard) return;
+  try {
+    const { state } = await api('/api/choose-board', {
+      ...me(), roomId: currentRoomId, boardNumber: selectedBoard,
+    });
+    toast(`Board № ${selectedBoard} is yours. Good luck! 🍀`);
+    selectedBoard = null;
+    $('board-preview').hidden = true;
+    renderRoom(state);
+  } catch (e) {
+    toast(e.message);
+    // Someone may have taken it first: refresh so the grid is truthful.
+    try {
+      const state = await api(
+        `/api/room?roomId=${encodeURIComponent(currentRoomId)}&playerId=${encodeURIComponent(playerId)}`
+      );
+      pickerTakenKey = '';
+      renderRoom(state);
+    } catch (_) { /* keep current view */ }
+  }
+});
 
 function setMode(next) {
   mode = next;
@@ -433,6 +547,8 @@ $('leave-btn').addEventListener('click', async () => {
   eventSource = null;
   currentRoomId = null;
   roomState = null;
+  selectedBoard = null;
+  pickerTakenKey = '';
   $('room').hidden = true;
   $('lobby').hidden = false;
   loadLobby().catch((e) => toast(e.message));

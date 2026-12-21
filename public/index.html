@@ -42,8 +42,27 @@
 
           <div id="room-message" class="room-message" hidden></div>
 
+          <div id="board-picker" class="board-picker" hidden>
+            <h3 id="picker-title">Choose your board (1–600)</h3>
+            <p class="hint">Tap a free board number to see its card, then confirm. Taken boards are grey.</p>
+            <div class="picker-controls">
+              <input id="board-search" type="number" inputmode="numeric" min="1" max="600" placeholder="Type № e.g. 123">
+              <button id="board-jump" type="button" class="picker-btn">Show</button>
+              <button id="board-random" type="button" class="picker-btn random">🎲 Random board</button>
+            </div>
+            <div id="board-grid" class="board-grid" aria-label="Board numbers 1 to 600"></div>
+            <div id="board-preview" class="board-preview" hidden>
+              <div id="preview-title" class="preview-title"></div>
+              <div id="preview-card" class="my-card preview-card"></div>
+              <button id="board-confirm" type="button" class="big-btn join-btn">Confirm board &amp; play</button>
+            </div>
+          </div>
+
           <div class="game-layout">
-            <div id="board" class="board" aria-label="Called numbers board"></div>
+            <div class="board-column">
+              <div id="board" class="board" aria-label="Called numbers board"></div>
+              <div id="players-list" class="players-list"></div>
+            </div>
 
             <div class="side-panel">
               <div class="current-call">
@@ -55,22 +74,22 @@
                 <button id="sound-toggle" class="toggle" type="button">🔊 Sound</button>
                 <button id="auto-toggle" class="toggle" type="button">Auto OFF</button>
               </div>
+
+              <div id="card-area">
+                <div class="card-head">
+                  <h3 id="card-title">Your Card</h3>
+                  <div class="mode-switch" role="group" aria-label="Marking mode">
+                    <button id="mode-manual" type="button" class="mode-btn active">Manual</button>
+                    <button id="mode-automatic" type="button" class="mode-btn">Automatic</button>
+                  </div>
+                </div>
+                <div id="my-card" class="my-card"></div>
+                <p id="card-hint" class="hint"></p>
+              </div>
+
               <div id="room-label" class="room-label"></div>
               <p id="waiting-text" class="waiting-text"></p>
-              <div id="players-list" class="players-list"></div>
             </div>
-          </div>
-
-          <div id="card-area">
-            <div class="card-head">
-              <h3>Your Card</h3>
-              <div class="mode-switch" role="group" aria-label="Marking mode">
-                <button id="mode-manual" type="button" class="mode-btn active">Manual</button>
-                <button id="mode-automatic" type="button" class="mode-btn">Automatic</button>
-              </div>
-            </div>
-            <div id="my-card" class="my-card"></div>
-            <p id="card-hint" class="hint"></p>
           </div>
 
           <button id="join-next" class="big-btn join-btn" type="button" hidden>Join next game</button>
@@ -110,6 +129,7 @@
           <h3>How to play</h3>
           <ol class="howto">
             <li>Choose a stake room: Play 10 or Play 20 demo points.</li>
+            <li>Choose your board number from 1 to 600. Each board has its own card, and only one player can take each board.</li>
             <li>Wait for other players. The game starts after a short countdown.</li>
             <li>Numbers are called automatically. In <b>Manual</b> mode, tap your numbers yourself. In <b>Automatic</b> mode, your card marks itself.</li>
             <li>Complete a full line — row, column, or diagonal — then press <b>BINGO!</b> to win the pot of demo points.</li>
