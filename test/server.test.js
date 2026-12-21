@@ -43,8 +43,26 @@ test('server serves the page and runs a real two-player room over HTTP + SSE', a
     const b = await post('/api/join', { roomId: 'room-10-1', playerId: 'bob', name: 'Bob' });
     assert.equal(b.status, 200);
     assert.equal(b.data.state.players.length, 2);
-    // Different cards for different players.
-    assert.notDeepEqual(a.data.state.you.card, b.data.state.you.card);
+    // Both must choose a board before the game can start.
+    assert.equal(a.data.state.you.needsBoard, true);
+    assert.equal(a.data.state.you.card, null);
+
+    // Board preview endpoint returns the fixed card for that board.
+    const preview = await (await fetch(`${base}/api/board?boardNumber=123`)).json();
+    assert.equal(preview.boardNumber, 123);
+    const badPreview = await fetch(`${base}/api/board?boardNumber=601`);
+    assert.equal(badPreview.status, 400);
+
+    const ca = await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'alice', boardNumber: 123 });
+    assert.equal(ca.status, 200);
+    assert.deepEqual(ca.data.state.you.card, preview.card);
+    // Bob racing for the same board is rejected by the server.
+    const race = await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'bob', boardNumber: 123 });
+    assert.equal(race.status, 409);
+    assert.match(race.data.error, /already taken/);
+    const cb = await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'bob', boardNumber: 7 });
+    assert.equal(cb.status, 200);
+    assert.notDeepEqual(ca.data.state.you.card, cb.data.state.you.card);
 
     // SSE stream delivers live state.
     const ac = new AbortController();

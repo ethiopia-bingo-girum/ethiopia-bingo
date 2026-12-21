@@ -83,3 +83,28 @@ test('call labels use the right letter', () => {
   assert.equal(game.callLabel(60), 'G-60');
   assert.equal(game.callLabel(75), 'O-75');
 });
+
+test('boards 1-600 are fixed, valid and deterministic', () => {
+  assert.equal(game.BOARD_COUNT, 600);
+  for (const n of [1, 2, 7, 42, 123, 300, 599, 600]) {
+    const card = game.boardCard(n);
+    assert.equal(game.isValidCard(card), true, `board ${n} valid`);
+    assert.deepEqual(game.boardCard(n), card, `board ${n} same every time`);
+  }
+  // Every board in the full set is a valid card.
+  for (let n = 1; n <= 600; n++) assert.equal(game.isValidCard(game.boardCard(n)), true);
+});
+
+test('different board numbers give different cards', () => {
+  const seen = new Set();
+  for (let n = 1; n <= 600; n++) seen.add(JSON.stringify(game.boardCard(n)));
+  assert.equal(seen.size, 600);
+  assert.notDeepEqual(game.boardCard(1), game.boardCard(2));
+});
+
+test('invalid board numbers are rejected', () => {
+  for (const bad of [0, 601, -1, 1.5, '12', NaN, null]) {
+    assert.equal(game.isValidBoardNumber(bad), false);
+    assert.throws(() => game.boardCard(bad), RangeError);
+  }
+});
