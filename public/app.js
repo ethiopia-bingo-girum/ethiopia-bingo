@@ -272,6 +272,7 @@ async function joinRoom(roomId) {
     pickerTakenKey = '';
     $('lobby').hidden = true;
     $('room').hidden = false;
+    document.body.classList.add('in-room');
     connectEvents(roomId);
     renderRoom(state);
     if (state.you.inWaiting) toast('A game is running — you are queued for the next game.');
@@ -301,6 +302,13 @@ function ballClass(n) {
 
 function renderRoom(state) {
   roomState = state;
+  document.body.classList.add('in-room');
+  document.body.dataset.phase = state.phase;
+  for (const ph of ['waiting', 'countdown', 'playing', 'finished']) {
+    document.body.classList.toggle(`phase-${ph}`, state.phase === ph);
+  }
+  // "Good luck" line would steal card height during play.
+  $('waiting-text').hidden = state.phase === 'playing' && !state.you.inWaiting;
   if (state.serverNow) clockOffsetMs = state.serverNow - Date.now();
   const calledSet = new Set(state.called);
 
@@ -635,6 +643,7 @@ function renderBoardPicker(state) {
   const picker = $('board-picker');
   const show = state.you.needsBoard || (pickerMode && state.you.canChooseBoards);
   picker.hidden = !show;
+  document.body.classList.toggle('picker-open', !!show);
   if (!show) { selectedBoards = []; pickerMode = null; pickerTakenKey = ''; return; }
   // If a board I selected was just taken by someone else, drop it from
   // the selection so Confirm never points at a dead board.
@@ -806,7 +815,10 @@ $('action-confirm').addEventListener('click', confirmSelectedBoards);
  */
 function renderActionBar(state) {
   const bar = $('action-bar');
-  const hide = () => { bar.hidden = true; };
+  const hide = () => {
+    bar.hidden = true;
+    document.body.classList.remove('action-open');
+  };
   if (!state || (!state.you.inGame && !state.you.inWaiting)) return hide();
   const count = (state.you.boardNumbers || []).length;
   const max = state.maxBoards || 2;
@@ -849,6 +861,7 @@ function renderActionBar(state) {
     return hide();
   }
   bar.hidden = false;
+  document.body.classList.add('action-open');
 }
 
 function openPicker(mode) {
@@ -943,6 +956,11 @@ $('leave-btn').addEventListener('click', async () => {
   currentRoomId = null;
   roomState = null;
   $('action-bar').hidden = true;
+  document.body.classList.remove(
+    'in-room', 'picker-open', 'action-open',
+    'phase-waiting', 'phase-countdown', 'phase-playing', 'phase-finished'
+  );
+  delete document.body.dataset.phase;
   selectedBoards = [];
   pickerMode = null;
   pickerTakenKey = '';

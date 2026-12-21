@@ -396,3 +396,206 @@ main { padding: 14px 12px; }
 }
 .preview-one-title { font-weight: 900; color: #fcd34d; margin-bottom: 2px; }
 .preview-cards .preview-card { max-width: none; margin: 0; }
+
+/* ============================================================
+   In-room fit-to-screen layout (parallel, like the original):
+   stats on top; below, LEFT 1-75 board and RIGHT Current Call +
+   player card(s) start on the same top line, side by side.
+   The whole game view is exactly one viewport tall (dvh), so
+   during play there is NO page scrolling: board rows and card
+   cells flex to the available height. Two cards stack in the
+   right column and share its height.
+   ============================================================ */
+[hidden] { display: none !important; }
+
+body.in-room { height: 100dvh; overflow: hidden; }
+body.in-room #app {
+  height: 100dvh; display: flex; flex-direction: column;
+  /* room for the fixed bottom nav */
+  padding-bottom: calc(60px + env(safe-area-inset-bottom));
+}
+/* Compact banner in a room: just badge + balance, no big title. */
+body.in-room .banner { padding: 6px 12px; border-radius: 0 0 14px 14px; flex: none; }
+body.in-room .banner h1, body.in-room .welcome-name { display: none; }
+body.in-room .demo-badge { font-size: 10.5px; padding: 3px 8px; }
+body.in-room .balance-pill { font-size: 13px; padding: 4px 10px; }
+
+body.in-room main { flex: 1; min-height: 0; padding: 6px 8px; display: flex; }
+body.in-room .view { flex: 1; min-height: 0; min-width: 0; }
+body.in-room .view.active { display: flex; flex-direction: column; }
+body.in-room #view-history.active,
+body.in-room #view-wallet.active,
+body.in-room #view-profile.active { overflow-y: auto; display: block; }
+
+body.in-room #room {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px;
+}
+/* Sticky choosing bar overlays the bottom: reserve its height so
+   it never covers the cards / BINGO button. */
+body.in-room.action-open #room { padding-bottom: 126px; }
+
+body.in-room .stats-row { padding: 6px 2px; margin: 0; border-radius: 12px; flex: none; }
+body.in-room .stat-label { font-size: 9px; }
+body.in-room .stat-value { font-size: 16px; line-height: 1.15; }
+body.in-room .room-message { padding: 7px 10px; margin: 0; font-size: 14px; border-radius: 11px; flex: none; }
+body.in-room .waiting-text {
+  margin: 0; min-height: 0; font-size: 12.5px; line-height: 1.25; flex: none;
+}
+
+/* The parallel columns: same top line, stretch to same bottom. */
+body.in-room .game-layout {
+  flex: 1; min-height: 0; align-items: stretch;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr); gap: 6px;
+}
+body.in-room .board-column { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+body.in-room .board {
+  flex: 1; min-height: 0; padding: 5px; gap: 2px; border-radius: 12px;
+  grid-template-rows: auto repeat(15, minmax(0, 1fr));
+}
+body.in-room .board-col-head { font-size: 12px; padding: 2px 0; border-radius: 5px; }
+body.in-room .board-cell {
+  display: flex; align-items: center; justify-content: center;
+  padding: 0; font-size: 11px; border-radius: 5px; min-height: 0;
+}
+/* Players: compact strip under the board, scrolls internally,
+   never pushes the cards down. */
+body.in-room .board-column .players-list {
+  flex: none; max-height: 62px; overflow-y: auto;
+  margin: 0; padding: 2px 8px; border-radius: 11px; font-size: 11.5px;
+  -webkit-overflow-scrolling: touch;
+}
+body.in-room .player-row { padding: 3px 1px; gap: 5px; }
+body.in-room .player-row > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+body.in-room .side-panel {
+  display: flex; flex-direction: column; gap: 4px;
+  min-height: 0; padding: 6px; border-radius: 12px;
+}
+/* Current Call: label beside the big ball, top of the column,
+   aligned with the top of the 1-75 board. */
+body.in-room .current-call {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex: none;
+}
+body.in-room .current-label { font-size: 10px; max-width: 52px; line-height: 1.2; }
+body.in-room .ball-large { width: 52px; height: 52px; font-size: 19px; margin: 0; flex: none; }
+body.in-room .recent-balls { min-height: 24px; margin: 0; gap: 3px; flex: none; flex-wrap: nowrap; }
+body.in-room .ball-small { width: 24px; height: 24px; font-size: 9px; }
+body.in-room .toggles { margin: 0; gap: 4px; flex: none; flex-wrap: nowrap; }
+body.in-room .toggle { padding: 4px 9px; font-size: 11px; }
+
+body.in-room #card-area {
+  flex: 1; min-height: 0; margin: 0;
+  display: flex; flex-direction: column; gap: 3px;
+}
+body.in-room .card-head { flex: none; flex-wrap: nowrap; }
+body.in-room .card-head h3 {
+  font-size: 12px; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+body.in-room .mode-switch { flex: none; padding: 2px; }
+body.in-room .mode-btn { padding: 3px 7px; font-size: 10px; }
+body.in-room #my-cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+body.in-room .card-block {
+  flex: 1; min-height: 0; margin: 0;
+  display: flex; flex-direction: column;
+}
+body.in-room .card-block-head { font-size: 11.5px; flex: none; }
+body.in-room .remove-board-btn { padding: 2px 7px; font-size: 10px; }
+body.in-room .my-card {
+  flex: 1; min-height: 0; margin-top: 2px; padding: 4px; gap: 2px;
+  border-radius: 11px;
+  grid-template-rows: auto repeat(5, minmax(0, 1fr));
+}
+body.in-room .card-col-head { font-size: 11px; padding: 1px 0; border-radius: 5px; }
+body.in-room .card-cell {
+  aspect-ratio: auto; min-height: 0; font-size: 14px; border-radius: 6px;
+}
+body.in-room .card-cell.free { font-size: 8px; }
+/* Hints / room label would steal card height in-room. */
+body.in-room #card-hint, body.in-room .room-label { display: none; }
+body.in-room .board-actions { margin: 0; flex: none; }
+body.in-room .board-actions .picker-btn { padding: 8px 6px; font-size: 12.5px; }
+
+body.in-room .big-btn { margin: 0; flex: none; }
+body.in-room .bingo-btn {
+  position: static; padding: 11px; font-size: 22px; border-radius: 14px;
+}
+body.in-room #join-next { padding: 10px; font-size: 16px; }
+body.in-room .room-actions { margin: 0; gap: 6px; flex: none; }
+body.in-room .action-btn { padding: 9px 4px; font-size: 13.5px; border-radius: 11px; }
+
+/* Choosing phase: picker takes the flexible space and its 1-600
+   grid scrolls internally; game columns + BINGO step aside so
+   the sticky Confirm bar is always reachable. */
+body.in-room.picker-open .game-layout,
+body.in-room.picker-open .bingo-btn,
+body.in-room.picker-open .room-actions { display: none; }
+body.in-room .board-picker {
+  flex: 1; min-height: 0; margin: 0; padding: 10px;
+  display: flex; flex-direction: column;
+}
+body.in-room .board-picker h3 { font-size: 16px; flex: none; }
+body.in-room #picker-hint { margin: 2px 0 6px; font-size: 12px; flex: none; }
+body.in-room .picker-controls { margin: 0 0 8px; flex: none; }
+body.in-room .picker-controls input { padding: 9px; }
+body.in-room .picker-btn { padding: 9px 11px; }
+body.in-room .board-grid {
+  flex: 1; min-height: 110px; max-height: none;
+}
+body.in-room .board-preview { flex: none; margin-top: 8px; overflow-y: auto; }
+body.in-room .preview-cards .my-card { flex: none; }
+body.in-room .preview-cards .card-cell { aspect-ratio: 1; min-height: 26px; }
+body.in-room #board-confirm { margin-top: 8px; padding: 12px; font-size: 17px; }
+
+/* Short screens (e.g. 360x640): squeeze chrome a little more so
+   two cards keep tappable cells. */
+@media (max-height: 700px) {
+  body.in-room .ball-large { width: 46px; height: 46px; font-size: 17px; }
+  body.in-room .recent-balls { min-height: 21px; }
+  body.in-room .ball-small { width: 21px; height: 21px; font-size: 8px; }
+  body.in-room .board-column .players-list { max-height: 46px; }
+  body.in-room .bingo-btn { padding: 9px; font-size: 20px; }
+  body.in-room .action-btn { padding: 7px 4px; }
+  body.in-room.action-open #room { padding-bottom: 118px; }
+}
+
+/* Extra squeeze so two stacked cards keep ~27px+ tall cells even
+   at 360x640: banner becomes a floating balance pill, nav/stats
+   compact, Sound/Auto stack at the top-right of the side panel,
+   recent balls sit beside the big ball. */
+body.in-room #app { position: relative; padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+body.in-room .banner {
+  position: absolute; top: 5px; right: 6px; z-index: 20;
+  padding: 0; background: none; box-shadow: none; border-radius: 0;
+}
+body.in-room .demo-badge { display: none; }
+body.in-room .balance-pill { font-size: 12px; padding: 3px 8px; background: rgba(0,0,0,.55); }
+body.in-room .bottom-nav { padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+body.in-room .nav-btn { font-size: 16px; padding: 2px 0; gap: 0; }
+body.in-room .nav-btn span { font-size: 10px; }
+body.in-room main { padding: 5px 8px; }
+body.in-room #room { gap: 5px; }
+body.in-room .stats-row { padding: 4px 76px 4px 2px; }
+body.in-room .side-panel { position: relative; }
+body.in-room .current-call { justify-content: flex-start; }
+body.in-room .current-label { display: none; }
+body.in-room .recent-balls {
+  position: absolute; top: 18px; left: 58px; min-height: 0;
+}
+@media (max-width: 430px) {
+  body.in-room .recent-balls .ball-small:nth-child(n+4) { display: none; }
+}
+body.in-room .toggles {
+  position: absolute; top: 6px; right: 6px;
+  flex-direction: column; align-items: stretch; gap: 3px;
+}
+body.in-room .toggle { padding: 3px 7px; font-size: 10.5px; text-align: center; }
+body.in-room .action-bar { bottom: calc(54px + env(safe-area-inset-bottom)); padding: 8px; }
+body.in-room .action-text { font-size: 13.5px; margin-bottom: 6px; }
+body.in-room .action-main, body.in-room .action-secondary { padding: 11px 8px; font-size: 16px; }
+body.in-room.action-open #room { padding-bottom: 96px; }
+@media (max-height: 700px) {
+  body.in-room.action-open #room { padding-bottom: 96px; }
+}

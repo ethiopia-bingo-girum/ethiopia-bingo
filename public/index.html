@@ -6,7 +6,7 @@
   <title>Girum Bingo</title>
   <!-- Version query busts Telegram web-view caches after each update;
        bump it whenever app.js/styles.css change. -->
-  <link rel="stylesheet" href="/styles.css?v=20261221c">
+  <link rel="stylesheet" href="/styles.css?v=20261221d">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -43,6 +43,7 @@
           </div>
 
           <div id="room-message" class="room-message" hidden></div>
+          <p id="waiting-text" class="waiting-text"></p>
 
           <div id="board-picker" class="board-picker" hidden>
             <h3 id="picker-title">Choose your board (1–600)</h3>
@@ -94,7 +95,6 @@
               </div>
 
               <div id="room-label" class="room-label"></div>
-              <p id="waiting-text" class="waiting-text"></p>
             </div>
           </div>
 
@@ -165,6 +165,6 @@
 
     <div id="toast" class="toast" hidden></div>
   </div>
-  <script src="/app.js?v=20261221c"></script>
+  <script src="/app.js?v=20261221d"></script>
 </body>
 </html>
