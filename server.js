@@ -51,7 +51,13 @@ function createServer(options = {}) {
     store,
     config: {
       minPlayers: intEnv('MIN_PLAYERS', 2, options.minPlayers),
-      countdownMs: intEnv('COUNTDOWN_SECONDS', 30, options.countdownSeconds) * 1000,
+      // Board-choosing countdown is 30s by design. A stray short env
+      // value (e.g. COUNTDOWN_SECONDS=5 left on the host) must not
+      // shrink it into a looping 5s countdown, so clamp env to >=30.
+      // Explicit options (tests) still win.
+      countdownMs: (options.countdownSeconds !== undefined
+        ? options.countdownSeconds
+        : Math.max(30, intEnv('COUNTDOWN_SECONDS', 30))) * 1000,
       callIntervalMs: intEnv('CALL_INTERVAL_MS', 4000, options.callIntervalMs),
       resetMs: intEnv('RESET_SECONDS', 5, options.resetSeconds) * 1000,
       ...(options.rng ? { rng: options.rng } : {}),
@@ -122,13 +128,23 @@ function createServer(options = {}) {
         return res.end('Not found');
       }
       const ext = path.extname(file);
-      res.writeHead(200, {
+      // The recorded voice sprite never changes; let phones cache it.
+      // Everything else (html/js/css) must never be cached: Telegram's
+      // web view otherwise keeps running an old app.js after updates.
+      // index.html also references app.js/styles.css with a ?v= query.
+      const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': content.length,
-        // The recorded voice sprite never changes; let phones cache it.
-        'Cache-Control': ext === '.mp3' ? 'public, max-age=86400' : 'no-cache',
         'X-Content-Type-Options': 'nosniff',
-      });
+      };
+      if (ext === '.mp3') {
+        headers['Cache-Control'] = 'public, max-age=86400';
+      } else {
+        headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0';
+        headers.Pragma = 'no-cache';
+        headers.Expires = '0';
+      }
+      res.writeHead(200, headers);
       res.end(req.method === 'HEAD' ? undefined : content);
     });
   }
@@ -212,6 +228,15 @@ function createServer(options = {}) {
                 mode: body.mode === 'add' || body.mode === 'replace' ? body.mode : null,
                 slot: Number.isInteger(body.slot) ? body.slot : null,
               }
+            );
+            return sendJson(res, 200, { ...result, state: manager.roomState(roomId, playerId) });
+          }
+          case '/api/choose-boards': {
+            // Atomic multi-select confirm: tap two boards, confirm both.
+            const result = manager.chooseBoards(
+              roomId, playerId,
+              Array.isArray(body.boardNumbers) ? body.boardNumbers : null,
+              { mode: body.mode === 'add' || body.mode === 'change' ? body.mode : null }
             );
             return sendJson(res, 200, { ...result, state: manager.roomState(roomId, playerId) });
           }

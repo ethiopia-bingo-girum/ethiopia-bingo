@@ -12,6 +12,8 @@ services:
       - key: MIN_PLAYERS
         value: "2"
       - key: COUNTDOWN_SECONDS
-        value: "10"
+        value: "30"
+      - key: RESET_SECONDS
+        value: "5"
       - key: CALL_INTERVAL_MS
         value: "4000"
