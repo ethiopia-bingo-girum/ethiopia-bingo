@@ -39,6 +39,10 @@ points and can take a free top-up when their balance gets low.
   a lone player waits with their chosen board(s) until someone else
   enters. Your card(s) sit in the side column under Current Call,
   next to the 1–75 board.
+- A recorded voice calls each number by name — **in Amharic by default**
+  (e.g. "ኤን ሠላሳ ዘጠኝ" for N-39; the winning "Bingo!" stays in English).
+  Tap the **🗣 አማ / EN** toggle to switch the calling voice to English;
+  the choice is remembered. The Sound toggle mutes it.
 - The server calls numbers for everybody at the same time. The 1–75 board,
   Current Call ball, recent balls, Game ID / Derash (prize pot) / Players /
   Stake / Called stats, players list, and Amharic waiting message all update
