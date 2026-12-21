@@ -197,7 +197,7 @@ function renderLobby() {
   $('welcome-name').textContent = `👋 ${playerName} · demo points only`;
   $('stake-buttons').innerHTML = lobby.rooms.map((r, i) => `
     <button type="button" class="stake-btn ${STAKE_CLASSES[i % 3]}" data-room="${r.id}">
-      <span>Play — ${r.label}</span>
+      <span class="stake-play">▶</span><span class="stake-name">Play ${r.label}</span>
       <span class="room-meta">${r.players} playing${r.waiting ? ` · ${r.waiting} waiting` : ''}<br>${r.phase === 'playing' ? 'game running' : 'join now'}</span>
     </button>`).join('');
   document.querySelectorAll('[data-room]').forEach((btn) => {
@@ -284,6 +284,9 @@ function connectEvents(roomId) {
 function ballLabel(n) {
   return n ? `${LETTERS[Math.floor((n - 1) / 15)]}-${n}` : '–';
 }
+function ballClass(n) {
+  return n ? `ball-${LETTERS[Math.floor((n - 1) / 15)].toLowerCase()}` : '';
+}
 
 function renderRoom(state) {
   roomState = state;
@@ -302,19 +305,20 @@ function renderRoom(state) {
   else msg.hidden = true;
 
   // Board: 5 columns B I N G O, numbers running down each column.
-  let boardHtml = LETTERS.map((l) => `<div class="board-col-head">${l}</div>`).join('');
+  let boardHtml = LETTERS.map((l) => `<div class="board-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
   for (let row = 0; row < 15; row++) {
     for (let col = 0; col < 5; col++) {
       const n = col * 15 + row + 1;
-      const cls = n === state.currentCall ? 'current' : calledSet.has(n) ? 'called' : '';
+      const cls = `col-${LETTERS[col].toLowerCase()} ` + (n === state.currentCall ? 'current' : calledSet.has(n) ? 'called' : '');
       boardHtml += `<div class="board-cell ${cls}">${n}</div>`;
     }
   }
   $('board').innerHTML = boardHtml;
 
   $('current-ball').textContent = ballLabel(state.currentCall);
+  $('current-ball').className = `ball ball-large ${ballClass(state.currentCall)}`;
   $('recent-balls').innerHTML = state.called.slice(-5).reverse()
-    .map((n) => `<span class="ball ball-small">${ballLabel(n)}</span>`).join('');
+    .map((n) => `<span class="ball ball-small ${ballClass(n)}">${ballLabel(n)}</span>`).join('');
 
   // Waiting / countdown text (with Amharic, like the example).
   updateWaitingText();
@@ -346,7 +350,7 @@ function renderRoom(state) {
     ? `Your Card · Board № ${state.you.boardNumber}`
     : 'Your Card';
   if (state.you.card) {
-    let html = LETTERS.map((l) => `<div class="card-col-head">${l}</div>`).join('');
+    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
     state.you.card.forEach((row, r) => {
       row.forEach((v, c) => {
         if (v === 0) {
@@ -504,7 +508,7 @@ async function previewBoard(n) {
     selectedBoard = n;
     pickerTakenKey = ''; // re-render grid highlight
     $('preview-title').textContent = `Board № ${n}`;
-    let html = LETTERS.map((l) => `<div class="card-col-head">${l}</div>`).join('');
+    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
     card.forEach((row) => row.forEach((v) => {
       html += v === 0
         ? '<button type="button" class="card-cell free" disabled>FREE</button>'
