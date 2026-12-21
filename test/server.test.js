@@ -175,3 +175,208 @@ test('HTTP: second board, remove-board refund, and claim endpoints', async () =>
     await new Promise((r) => server.close(r));
   }
 });
+
+test('cache headers: html/js/css never cached, mp3 cached, versioned assets', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-cache-'));
+  const { server, manager } = createServer({
+    dataFile: path.join(dir, 'db.json'),
+    minPlayers: 2,
+    countdownSeconds: 30,
+    callIntervalMs: 60000,
+    resetSeconds: 5,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const pageRes = await fetch(`${base}/`);
+    assert.match(pageRes.headers.get('cache-control'), /no-store/);
+    const page = await pageRes.text();
+    // Version query busts Telegram web-view caches after updates.
+    assert.match(page, /\/app\.js\?v=[^"]+/);
+    assert.match(page, /\/styles\.css\?v=[^"]+/);
+    assert.match(page, /id="action-bar"/);
+    assert.match(page, /id="action-confirm"/);
+    assert.match(page, /id="action-add"/);
+
+    for (const p of ['/app.js?v=20261221b', '/styles.css?v=20261221b']) {
+      const res = await fetch(`${base}${p}`);
+      assert.equal(res.status, 200, p);
+      assert.match(res.headers.get('cache-control'), /no-store/, p);
+      await res.text();
+    }
+    const mp3 = await fetch(`${base}/audio/calls.mp3`, { method: 'HEAD' });
+    assert.match(mp3.headers.get('cache-control'), /max-age=86400/);
+
+    // Choosing-state flags the client uses to show picker / add button:
+    // join -> needsBoard; confirm 1 -> canAddBoard; add 2nd -> full.
+    const post = async (p, body) => {
+      const res = await fetch(`${base}${p}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, data: await res.json() };
+    };
+    const join = await post('/api/join', { roomId: 'room-10-1', playerId: 'girum', name: 'Girum' });
+    assert.equal(join.data.state.you.needsBoard, true);
+    assert.equal(join.data.state.you.canAddBoard, false);
+    assert.equal(join.data.state.you.canChooseBoards, true);
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'guest', name: 'Guest' });
+    const one = await post('/api/choose-board', {
+      roomId: 'room-10-1', playerId: 'girum', boardNumber: 46,
+    });
+    assert.equal(one.data.state.you.needsBoard, false);
+    assert.equal(one.data.state.you.canAddBoard, true);
+    assert.equal(one.data.state.you.canChooseBoards, true);
+    assert.deepEqual(one.data.state.you.boardNumbers, [46]);
+    const two = await post('/api/choose-board', {
+      roomId: 'room-10-1', playerId: 'girum', boardNumber: 10, mode: 'add',
+    });
+    assert.equal(two.status, 200);
+    assert.deepEqual(two.data.state.you.boardNumbers, [46, 10]);
+    assert.equal(two.data.state.you.canAddBoard, false);
+    assert.equal(two.data.state.maxBoards, 2);
+  } finally {
+    manager.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('multi-select: confirm two boards atomically; race fails without charging', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-multi-'));
+  const { server, manager } = createServer({
+    dataFile: path.join(dir, 'db.json'),
+    minPlayers: 2,
+    countdownSeconds: 30,
+    callIntervalMs: 60000,
+    resetSeconds: 5,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (p, body) => {
+    const res = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json() };
+  };
+  try {
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'girum', name: 'Girum' });
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'bob', name: 'Bob' });
+
+    // Tap two boards, confirm both together: double stake, both taken.
+    const both = await post('/api/choose-boards', {
+      roomId: 'room-10-1', playerId: 'girum', boardNumbers: [46, 10],
+    });
+    assert.equal(both.status, 200);
+    assert.deepEqual(both.data.state.you.boardNumbers, [46, 10]);
+    assert.equal(both.data.state.you.balance, 980); // 1000 - 2x10
+    assert.equal(both.data.state.pot, 30); // girum 20 + bob join stake 10
+    assert.deepEqual(both.data.state.takenBoards.slice().sort((x, y) => x - y), [10, 46]);
+
+    // Bob multi-selects one free + one taken: whole batch rejected,
+    // no board kept, no extra charge.
+    const race = await post('/api/choose-boards', {
+      roomId: 'room-10-1', playerId: 'bob', boardNumbers: [11, 46],
+    });
+    assert.equal(race.status, 409);
+    assert.match(race.data.error, /Board № 46 is already taken/);
+    const bobState = await (await fetch(`${base}/api/room?roomId=room-10-1&playerId=bob`)).json();
+    assert.deepEqual(bobState.you.boardNumbers, []);
+    assert.equal(bobState.you.balance, 990); // only the join stake
+    assert.equal(bobState.pot, 30);
+
+    // Invalid batches are rejected cleanly.
+    for (const bad of [[], [11, 11], [11, 12, 13], [0], [601], '11']) {
+      const res = await post('/api/choose-boards', {
+        roomId: 'room-10-1', playerId: 'bob', boardNumbers: bad,
+      });
+      assert.equal(res.status, 400, JSON.stringify(bad));
+    }
+    // Bob then confirms two free boards in one go.
+    const bobBoth = await post('/api/choose-boards', {
+      roomId: 'room-10-1', playerId: 'bob', boardNumbers: [11, 12],
+    });
+    assert.equal(bobBoth.status, 200);
+    assert.deepEqual(bobBoth.data.state.you.boardNumbers, [11, 12]);
+    assert.equal(bobBoth.data.state.you.balance, 980);
+    assert.equal(bobBoth.data.state.pot, 40);
+  } finally {
+    manager.close();
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test('choosing countdown is 30s (env clamped), server-synced, restarts full', async () => {
+  // A stray COUNTDOWN_SECONDS=5 on the host must not shrink it.
+  const prev = process.env.COUNTDOWN_SECONDS;
+  process.env.COUNTDOWN_SECONDS = '5';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-count-'));
+  let ctx;
+  try {
+    ctx = createServer({ dataFile: path.join(dir, 'db.json'), minPlayers: 2 });
+    assert.equal(ctx.manager.config.countdownMs, 30000);
+    await new Promise((r) => ctx.server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${ctx.server.address().port}`;
+    const post = async (p, body) => {
+      const res = await fetch(`${base}${p}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    };
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'a', name: 'A' });
+    const joined = await post('/api/join', { roomId: 'room-10-1', playerId: 'b', name: 'B' });
+    assert.equal(joined.state.phase, 'countdown');
+    assert.equal(joined.state.countdownSeconds, 30);
+    assert.ok(Math.abs(joined.state.serverNow - Date.now()) < 5000);
+    const remaining = joined.state.countdownEndsAt - joined.state.serverNow;
+    assert.ok(remaining > 29000 && remaining <= 30000, `remaining ${remaining}`);
+  } finally {
+    if (prev === undefined) delete process.env.COUNTDOWN_SECONDS;
+    else process.env.COUNTDOWN_SECONDS = prev;
+    if (ctx) {
+      ctx.manager.close();
+      await new Promise((r) => ctx.server.close(r));
+    }
+  }
+
+  // Expiry with too few confirmed restarts the FULL countdown.
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-count2-'));
+  const { server, manager } = createServer({
+    dataFile: path.join(dir2, 'db.json'),
+    minPlayers: 2,
+    countdownSeconds: 0.25,
+    callIntervalMs: 60000,
+    resetSeconds: 5,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base2 = `http://127.0.0.1:${server.address().port}`;
+  const post2 = async (p, body) => {
+    const res = await fetch(`${base2}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return res.json();
+  };
+  try {
+    await post2('/api/join', { roomId: 'room-10-1', playerId: 'a', name: 'A' });
+    await post2('/api/join', { roomId: 'room-10-1', playerId: 'b', name: 'B' });
+    await post2('/api/choose-boards', { roomId: 'room-10-1', playerId: 'a', boardNumbers: [46, 10] });
+    // Only 1 of 2 confirmed: after expiry it must be counting again
+    // from the full duration, boards kept, not stuck/short-looping.
+    await sleep(400);
+    const state = await (await fetch(`${base2}/api/room?roomId=room-10-1&playerId=a`)).json();
+    assert.equal(state.phase, 'countdown');
+    assert.equal(state.confirmedPlayers, 1);
+    assert.deepEqual(state.you.boardNumbers, [46, 10]);
+    const remaining = state.countdownEndsAt - state.serverNow;
+    assert.ok(remaining > 0 && remaining <= 250, `remaining ${remaining}`);
+  } finally {
+    manager.close();
+    await new Promise((r) => server.close(r));
+  }
+});
