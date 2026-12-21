@@ -37,10 +37,14 @@ let mode = 'manual'; // manual by default, like the real game
 let soundOn = true;
 let balanceHidden = localStorage.getItem('gb_hide_balance') === '1';
 let lastCalledCount = 0;
+let lastGameId = null;
 let announcedWinnerGameId = null;
 let countdownTimer = null;
 let selectedBoard = null;   // board shown in the picker preview
 let pickerTakenKey = '';    // avoid rebuilding the 600-button grid needlessly
+let pickerMode = null;      // null | 'add' | 'change' (picker opened on purpose)
+let autoPlayInFlight = false;
+let autoClaimedGameId = null;
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
@@ -207,7 +211,7 @@ function renderLobby() {
   $('history-list').innerHTML = lobby.history.length
     ? lobby.history.map((h) => `
       <div class="history-row">
-        <div><b>${esc(h.room)}</b> · stake ${h.stake}<br>
+        <div><b>${esc(h.room)}</b> · stake ${h.stake}${h.boardNumbers && h.boardNumbers.length ? ` · board${h.boardNumbers.length > 1 ? 's' : ''} ${h.boardNumbers.map((n) => `№ ${n}`).join(', ')}` : ''}<br>
         <small>${new Date(h.at).toLocaleString()} · ${esc(h.result)}</small></div>
         <div class="history-delta ${h.delta > 0 ? 'pos' : h.delta < 0 ? 'neg' : ''}">${h.delta > 0 ? '+' : ''}${h.delta} pts</div>
       </div>`).join('')
@@ -257,7 +261,10 @@ async function joinRoom(roomId) {
     const { state } = await api('/api/join', { ...me(), roomId });
     currentRoomId = roomId;
     lastCalledCount = 0;
+    lastGameId = null;
+    autoClaimedGameId = null;
     selectedBoard = null;
+    pickerMode = null;
     pickerTakenKey = '';
     $('lobby').hidden = true;
     $('room').hidden = false;
@@ -291,7 +298,6 @@ function ballClass(n) {
 function renderRoom(state) {
   roomState = state;
   const calledSet = new Set(state.called);
-  const markedSet = new Set(state.you.marked);
 
   $('stat-game').textContent = state.gameId || '–';
   $('stat-pot').textContent = state.pot;
@@ -332,7 +338,7 @@ function renderRoom(state) {
     (a.toBingo === null ? 99 : a.toBingo) - (b.toBingo === null ? 99 : b.toBingo));
   $('players-list').innerHTML = sorted.map((p) => `
     <div class="player-row ${p.isYou ? 'you' : ''}">
-      <span>${esc(p.name)}${p.isYou ? ' (you)' : ''}${p.boardNumber ? ` · № ${p.boardNumber}` : ' · choosing…'}</span>
+      <span>${esc(p.name)}${p.isYou ? ' (you)' : ''}${p.sitOut ? ' · sitting out' : p.boardNumbers && p.boardNumbers.length ? ` · ${p.boardNumbers.map((n) => `№ ${n}`).join(', ')}` : ' · choosing…'}</span>
       <span class="player-needs ${p.toBingo !== null && p.toBingo <= 1 ? 'close' : ''}">${
         state.phase === 'playing' && p.toBingo !== null
           ? p.toBingo === 0 ? 'BINGO!' : `needs ${p.toBingo}`
@@ -340,68 +346,103 @@ function renderRoom(state) {
     </div>`).join('') ||
     '<p class="hint">No players yet.</p>';
 
-  // My card.
-  const winCells = new Set(
-    state.winner && state.winner.id === playerId
-      ? state.winner.line.map(([r, c]) => `${r},${c}`)
-      : []
-  );
-  $('card-title').textContent = state.you.boardNumber
-    ? `Your Card · Board № ${state.you.boardNumber}`
+  // My card(s): one or two boards, stacked in the side column.
+  const myBoards = state.you.boards || [];
+  $('card-title').textContent = myBoards.length
+    ? `Your Card${myBoards.length > 1 ? 's' : ''} · ${myBoards.map((b) => `Board № ${b.boardNumber}`).join(' + ')}`
     : 'Your Card';
-  if (state.you.card) {
-    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
-    state.you.card.forEach((row, r) => {
-      row.forEach((v, c) => {
-        if (v === 0) {
-          html += `<button type="button" class="card-cell free ${winCells.has(`${r},${c}`) ? 'win-line' : ''}" disabled>FREE</button>`;
-        } else {
-          const cls = [
-            markedSet.has(v) ? 'marked' : calledSet.has(v) ? 'called-unmarked' : '',
-            winCells.has(`${r},${c}`) ? 'win-line' : '',
-          ].join(' ');
-          html += `<button type="button" class="card-cell ${cls}" data-number="${v}">${v}</button>`;
-        }
+  if (myBoards.length) {
+    $('my-cards').innerHTML = myBoards.map((board) => {
+      const boardMarked = new Set(board.marked || []);
+      const winCells = new Set(
+        state.winner && state.winner.id === playerId && state.winner.boardNumber === board.boardNumber
+          ? state.winner.line.map(([r, c]) => `${r},${c}`)
+          : []
+      );
+      let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
+      board.card.forEach((row, r) => {
+        row.forEach((v, c) => {
+          if (v === 0) {
+            html += `<button type="button" class="card-cell free ${winCells.has(`${r},${c}`) ? 'win-line' : ''}" disabled>FREE</button>`;
+          } else {
+            const cls = [
+              boardMarked.has(v) ? 'marked' : calledSet.has(v) ? 'called-unmarked' : '',
+              winCells.has(`${r},${c}`) ? 'win-line' : '',
+            ].join(' ');
+            html += `<button type="button" class="card-cell ${cls}" data-number="${v}">${v}</button>`;
+          }
+        });
       });
-    });
-    $('my-card').innerHTML = html;
-    document.querySelectorAll('.card-cell[data-number]').forEach((cell) => {
+      const canRemove = state.you.canChooseBoards && myBoards.length > 1;
+      return `<div class="card-block">
+        <div class="card-block-head"><span>Board № ${board.boardNumber}</span>${
+          canRemove ? `<button type="button" class="remove-board-btn" data-remove-board="${board.boardNumber}" title="Remove this board (stake refunded)">✕ remove</button>` : ''
+        }</div>
+        <div class="my-card">${html}</div>
+      </div>`;
+    }).join('');
+    document.querySelectorAll('#my-cards .card-cell[data-number]').forEach((cell) => {
       cell.addEventListener('click', () => onCardTap(Number(cell.dataset.number), cell));
     });
+    document.querySelectorAll('[data-remove-board]').forEach((btn) => {
+      btn.addEventListener('click', () => removeBoard(Number(btn.dataset.removeBoard)));
+    });
     $('card-hint').textContent =
-      state.you.inWaiting && state.you.boardNumber
-        ? `Board № ${state.you.boardNumber} is yours for the next game.`
+      state.you.inWaiting
+        ? `${myBoards.map((b) => `Board № ${b.boardNumber}`).join(' and ')} ${myBoards.length > 1 ? 'are' : 'is'} yours for the next game.`
         : state.phase === 'playing'
-        ? mode === 'manual'
-          ? 'Manual mode: tap a number when it is called.'
-          : 'Automatic mode: your card marks itself.'
-        : state.you.inWaiting
-          ? 'You are queued for the next game.'
-          : 'Your card is ready. The game starts soon.';
+          ? mode === 'manual'
+            ? 'Manual mode: tap your numbers, then press BINGO!'
+            : 'Automatic mode: your cards mark themselves and BINGO is claimed for you.'
+          : state.phase === 'finished'
+            ? 'Next game starting soon — you will choose boards again.'
+            : myBoards.length === 1
+              ? `Board № ${myBoards[0].boardNumber} confirmed. You can add a second board below.`
+              : 'Both boards confirmed. Good luck! 🍀';
   } else {
-    $('my-card').innerHTML = `<p class="hint" style="grid-column:1/-1;text-align:center">${
-      state.you.needsBoard ? 'Choose your board number above (1–600).' : 'Join the game to get your card.'
+    $('my-cards').innerHTML = `<p class="hint" style="text-align:center">${
+      state.you.sitOut
+        ? 'You are sitting out: not enough demo points for the stake. Use the free top-up in Wallet, then tap Join next game.'
+        : state.you.needsBoard
+          ? 'Choose your board number above (1–600).'
+          : 'Join the game to get your card.'
     }</p>`;
     $('card-hint').textContent = state.you.inWaiting
-      ? state.you.boardNumber
-        ? `Board № ${state.you.boardNumber} is yours for the next game.`
-        : 'A game is running — choose your board for the next game.'
+      ? 'A game is running — choose your board(s) for the next game.'
       : '';
   }
 
+  // Add/change board actions while choosing is open.
+  const showActions = state.you.canChooseBoards && myBoards.length >= 1 && !pickerMode;
+  $('board-actions').hidden = !showActions;
+  $('add-board-btn').hidden = !(state.you.canAddBoard);
+  $('add-board-btn').textContent = `➕ Add second board (+${state.stake} pts)`;
+  $('change-board-btn').hidden = myBoards.length !== 1;
+
   renderBoardPicker(state);
 
-  $('join-next').hidden = !(state.phase === 'waiting' && !state.you.inGame && !state.you.inWaiting);
+  $('join-next').hidden = !(
+    (state.phase === 'waiting' || state.phase === 'countdown') &&
+    !state.you.inGame && !state.you.inWaiting
+  );
+  $('join-next').textContent = state.you.sitOut ? 'Join next game (after top-up)' : 'Join next game';
   $('bingo-btn').disabled = !(state.phase === 'playing' && state.you.inGame);
 
-  // New ball called: sound + automatic marking.
-  if (state.called.length > lastCalledCount) {
-    if (lastCalledCount > 0 || state.phase === 'playing') {
-      announceCall(state.called[state.called.length - 1]);
-    }
-    if (mode === 'automatic') autoMark(state);
+  // Round change: reset per-round client state so voice/auto-claim
+  // work from the first ball of the new game.
+  if (lastGameId !== null && state.gameId !== lastGameId) {
+    lastCalledCount = 0;
+    autoClaimedGameId = null;
+  }
+  if (state.called.length < lastCalledCount) lastCalledCount = 0;
+  lastGameId = state.gameId;
+
+  // New ball called: sound + automatic marking/claiming.
+  if (state.called.length > lastCalledCount && state.phase === 'playing') {
+    announceCall(state.called[state.called.length - 1]);
   }
   lastCalledCount = state.called.length;
+  if (mode === 'automatic') automaticPlay(state);
 
   if (state.winner && announcedWinnerGameId !== state.gameId) {
     announcedWinnerGameId = state.gameId;
@@ -419,31 +460,126 @@ function updateWaitingText() {
   if (!roomState) return;
   const el = $('waiting-text');
   const s = roomState;
-  if (s.you.needsBoard) {
+  if (s.phase === 'countdown' && s.countdownEndsAt) {
+    // Server-synced 30-second board-choosing countdown.
+    const secs = Math.max(0, Math.ceil((s.countdownEndsAt - Date.now()) / 1000));
+    el.textContent = s.you.needsBoard
+      ? `ቦርድዎን ይምረጡ! Choose your board(s) — game starts in ${secs}s`
+      : `ጨዋታው በ ${secs} ሰከንድ ይጀምራል… Game starts in ${secs}s (${s.confirmedPlayers} ready — you can still add/change boards)`;
+  } else if (s.you.sitOut) {
+    el.textContent = 'Sitting out — top up in Wallet, then join the next game.';
+  } else if (s.you.needsBoard) {
     el.textContent = 'ቦርድዎን ይምረጡ — Choose your board (1–600) to play.';
   } else if (s.phase === 'waiting') {
-    el.textContent = `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… (${s.confirmedPlayers}/${s.minPlayers} players ready)`;
-  } else if (s.phase === 'countdown') {
-    const secs = Math.max(0, Math.ceil((s.countdownEndsAt - Date.now()) / 1000));
-    el.textContent = `ጨዋታው በ ${secs} ሰከንድ ይጀምራል… Game starts in ${secs}s`;
+    el.textContent = `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… Waiting for players (${s.confirmedPlayers}/${s.minPlayers} ready)`;
   } else if (s.phase === 'playing') {
-    el.textContent = s.you.inWaiting ? 'Queued for the next game…' : 'Good luck! 🍀';
+    el.textContent = s.you.inWaiting ? 'Queued for the next game — choose your board(s)…' : 'Good luck! 🍀';
+  } else if (s.phase === 'finished') {
+    el.textContent = 'Next game soon — board choosing opens in a few seconds…';
   } else {
     el.textContent = '';
   }
 }
 
 async function autoMark(state) {
-  if (!state.you.card || state.phase !== 'playing') return;
-  const marked = new Set(state.you.marked);
-  const onCard = new Set(state.you.card.flat());
+  const boards = state.you.boards || [];
+  if (!boards.length || state.phase !== 'playing') return;
+  const onCards = new Set(boards.flatMap((b) => b.card.flat()));
+  const markedEverywhere = new Set(
+    state.called.filter((n) =>
+      boards.every((b) => !b.card.flat().includes(n) || (b.marked || []).includes(n)))
+  );
   for (const n of state.called) {
-    if (onCard.has(n) && !marked.has(n)) {
+    if (onCards.has(n) && !markedEverywhere.has(n)) {
       try {
         await api('/api/mark', { ...me(), roomId: currentRoomId, number: n });
       } catch (_) { /* state sync will correct us */ }
     }
   }
+}
+
+/** Does any of my boards have a complete called-and-marked line? */
+function hasCompleteLine(state) {
+  const called = new Set(state.called);
+  const lines = [];
+  for (let r = 0; r < 5; r++) lines.push([0, 1, 2, 3, 4].map((c) => [r, c]));
+  for (let c = 0; c < 5; c++) lines.push([0, 1, 2, 3, 4].map((r) => [r, c]));
+  lines.push([0, 1, 2, 3, 4].map((i) => [i, i]));
+  lines.push([0, 1, 2, 3, 4].map((i) => [i, 4 - i]));
+  return (state.you.boards || []).some((board) => {
+    const marked = new Set(board.marked || []);
+    return lines.some((line) =>
+      line.every(([r, c]) => {
+        const v = board.card[r][c];
+        return v === 0 || (called.has(v) && marked.has(v));
+      }));
+  });
+}
+
+function needsAutomaticAction(state) {
+  if (!state || mode !== 'automatic' || state.phase !== 'playing' || !state.you.inGame) {
+    return false;
+  }
+  if (hasCompleteLine(state)) return autoClaimedGameId !== state.gameId;
+  const boards = state.you.boards || [];
+  return state.called.some((n) =>
+    boards.some((b) => b.card.flat().includes(n) && !(b.marked || []).includes(n)));
+}
+
+/**
+ * Automatic mode: mark called numbers on both boards, and the moment
+ * a line is complete, claim BINGO automatically (server-validated;
+ * first claim wins if several players complete on the same call).
+ */
+async function automaticPlay(state) {
+  if (autoPlayInFlight || !needsAutomaticAction(state)) return;
+  autoPlayInFlight = true;
+  try {
+    await autoMark(state);
+    // Fresh state after marking, so the claim check is truthful.
+    const fresh = await api(
+      `/api/room?roomId=${encodeURIComponent(currentRoomId)}&playerId=${encodeURIComponent(playerId)}`
+    );
+    if (
+      mode === 'automatic' && fresh.phase === 'playing' && fresh.you.inGame &&
+      hasCompleteLine(fresh) && autoClaimedGameId !== fresh.gameId
+    ) {
+      autoClaimedGameId = fresh.gameId;
+      try {
+        const { state: after } = await api('/api/claim', { ...me(), roomId: currentRoomId });
+        renderRoom(after);
+        toast('🎉 BINGO! Automatic claim — you win the demo points!');
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        return;
+      } catch (_) {
+        // Someone else claimed first, or the game just ended: sync.
+        const synced = await api(
+          `/api/room?roomId=${encodeURIComponent(currentRoomId)}&playerId=${encodeURIComponent(playerId)}`
+        ).catch(() => null);
+        if (synced) renderRoom(synced);
+        return;
+      }
+    }
+    renderRoom(fresh);
+  } catch (_) {
+    /* SSE state sync will correct us */
+  } finally {
+    autoPlayInFlight = false;
+    // A ball may have been called while we were marking.
+    if (needsAutomaticAction(roomState)) {
+      setTimeout(() => automaticPlay(roomState), 0);
+    }
+  }
+}
+
+async function removeBoard(boardNumber) {
+  try {
+    const { state } = await api('/api/remove-board', {
+      ...me(), roomId: currentRoomId, boardNumber,
+    });
+    toast(`Board № ${boardNumber} removed.`);
+    renderRoom(state);
+  } catch (e) { toast(e.message); }
 }
 
 async function onCardTap(number, cell) {
@@ -471,21 +607,29 @@ function relevantTakenBoards(state) {
 
 function renderBoardPicker(state) {
   const picker = $('board-picker');
-  const show = state.you.needsBoard;
+  const show = state.you.needsBoard || (pickerMode && state.you.canChooseBoards);
   picker.hidden = !show;
-  if (!show) { selectedBoard = null; pickerTakenKey = ''; return; }
-  $('picker-title').textContent = state.you.inWaiting
-    ? 'Choose your board for the next game (1–600)'
-    : 'Choose your board (1–600)';
+  if (!show) { selectedBoard = null; pickerMode = null; pickerTakenKey = ''; return; }
+  $('picker-title').textContent =
+    pickerMode === 'add'
+      ? `Choose your SECOND board (1–600) — +${state.stake} pts`
+      : pickerMode === 'change'
+        ? 'Change your board (1–600) — free'
+        : state.you.inWaiting
+          ? 'Choose your board for the next game (1–600)'
+          : 'Choose your board (1–600)';
   const taken = relevantTakenBoards(state);
-  const key = `${state.you.inWaiting ? 'next' : 'now'}:${taken.join(',')}:${selectedBoard || ''}`;
+  const mine = state.you.boardNumbers || [];
+  const key = `${state.you.inWaiting ? 'next' : 'now'}:${pickerMode || ''}:${taken.join(',')}:${mine.join(',')}:${selectedBoard || ''}`;
   if (key === pickerTakenKey) return;
   pickerTakenKey = key;
   const takenSet = new Set(taken);
+  const mineSet = new Set(mine);
   let html = '';
   for (let n = 1; n <= (state.boardCount || 600); n++) {
-    const cls = takenSet.has(n) ? 'taken' : n === selectedBoard ? 'selected' : '';
-    html += `<button type="button" class="board-num ${cls}" data-board="${n}" ${takenSet.has(n) ? 'disabled' : ''}>${n}</button>`;
+    const cls = mineSet.has(n) ? 'mine' : takenSet.has(n) ? 'taken' : n === selectedBoard ? 'selected' : '';
+    const disabled = takenSet.has(n) || mineSet.has(n);
+    html += `<button type="button" class="board-num ${cls}" data-board="${n}" ${disabled ? 'disabled' : ''}>${n}</button>`;
   }
   $('board-grid').innerHTML = html;
   document.querySelectorAll('[data-board]').forEach((btn) => {
@@ -497,6 +641,10 @@ async function previewBoard(n) {
   if (!roomState) return;
   if (!Number.isInteger(n) || n < 1 || n > (roomState.boardCount || 600)) {
     toast('Board number must be from 1 to 600.');
+    return;
+  }
+  if ((roomState.you.boardNumbers || []).includes(n)) {
+    toast(`Board № ${n} is already yours.`);
     return;
   }
   if (relevantTakenBoards(roomState).includes(n)) {
@@ -515,7 +663,12 @@ async function previewBoard(n) {
         : `<button type="button" class="card-cell" disabled>${v}</button>`;
     }));
     $('preview-card').innerHTML = html;
-    $('board-confirm').textContent = `Confirm Board № ${n} & play`;
+    $('board-confirm').textContent =
+      pickerMode === 'add'
+        ? `Add Board № ${n} as second board (+${roomState.stake} pts)`
+        : pickerMode === 'change'
+          ? `Change to Board № ${n} & play`
+          : `Confirm Board № ${n} & play`;
     $('board-preview').hidden = false;
     renderBoardPicker(roomState);
     const btn = document.querySelector(`[data-board="${n}"]`);
@@ -537,14 +690,23 @@ $('board-random').addEventListener('click', () => {
 });
 $('board-confirm').addEventListener('click', async () => {
   if (!selectedBoard) return;
+  const chosen = selectedBoard;
+  const chosenMode = pickerMode;
   try {
     const { state } = await api('/api/choose-board', {
-      ...me(), roomId: currentRoomId, boardNumber: selectedBoard,
+      ...me(), roomId: currentRoomId, boardNumber: chosen,
+      ...(chosenMode ? { mode: chosenMode } : {}),
     });
-    toast(`Board № ${selectedBoard} is yours. Good luck! 🍀`);
     selectedBoard = null;
+    pickerMode = null;
+    pickerTakenKey = '';
     $('board-preview').hidden = true;
     renderRoom(state);
+    toast(
+      chosenMode === 'add'
+        ? `Board № ${chosen} added — you play two boards. Good luck! 🍀`
+        : `Board № ${chosen} is yours. Good luck! 🍀`
+    );
   } catch (e) {
     toast(e.message);
     // Someone may have taken it first: refresh so the grid is truthful.
@@ -568,9 +730,27 @@ function setMode(next) {
   $('automatic-btn').textContent = mode === 'automatic' ? 'Automatic ✓' : 'Automatic';
   if (roomState) {
     renderRoom(roomState);
-    if (mode === 'automatic') autoMark(roomState);
+    // Switching to Automatic mid-game marks called numbers at once
+    // and claims immediately if a line is already complete.
+    if (mode === 'automatic') automaticPlay(roomState);
   }
 }
+$('add-board-btn').addEventListener('click', () => {
+  pickerMode = 'add';
+  selectedBoard = null;
+  pickerTakenKey = '';
+  $('board-preview').hidden = true;
+  if (roomState) renderRoom(roomState);
+  $('board-picker').scrollIntoView({ block: 'start' });
+});
+$('change-board-btn').addEventListener('click', () => {
+  pickerMode = 'change';
+  selectedBoard = null;
+  pickerTakenKey = '';
+  $('board-preview').hidden = true;
+  if (roomState) renderRoom(roomState);
+  $('board-picker').scrollIntoView({ block: 'start' });
+});
 $('mode-manual').addEventListener('click', () => setMode('manual'));
 $('mode-automatic').addEventListener('click', () => setMode('automatic'));
 $('auto-toggle').addEventListener('click', () => setMode(mode === 'automatic' ? 'manual' : 'automatic'));
@@ -621,6 +801,7 @@ $('leave-btn').addEventListener('click', async () => {
   currentRoomId = null;
   roomState = null;
   selectedBoard = null;
+  pickerMode = null;
   pickerTakenKey = '';
   $('room').hidden = true;
   $('lobby').hidden = false;

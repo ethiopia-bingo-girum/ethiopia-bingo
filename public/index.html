@@ -44,7 +44,7 @@
 
           <div id="board-picker" class="board-picker" hidden>
             <h3 id="picker-title">Choose your board (1–600)</h3>
-            <p class="hint">Tap a free board number to see its card, then confirm. Taken boards are grey.</p>
+            <p class="hint" id="picker-hint">Tap a free board number to see its card, then confirm. Taken boards are grey. You can play 1 or 2 boards — each board costs one stake.</p>
             <div class="picker-controls">
               <input id="board-search" type="number" inputmode="numeric" min="1" max="600" placeholder="Type № e.g. 123">
               <button id="board-jump" type="button" class="picker-btn">Show</button>
@@ -83,8 +83,12 @@
                     <button id="mode-automatic" type="button" class="mode-btn">Automatic</button>
                   </div>
                 </div>
-                <div id="my-card" class="my-card"></div>
+                <div id="my-cards"></div>
                 <p id="card-hint" class="hint"></p>
+                <div id="board-actions" class="board-actions" hidden>
+                  <button id="add-board-btn" type="button" class="picker-btn random">➕ Add second board</button>
+                  <button id="change-board-btn" type="button" class="picker-btn">Change board</button>
+                </div>
               </div>
 
               <div id="room-label" class="room-label"></div>
@@ -129,10 +133,10 @@
           <h3>How to play</h3>
           <ol class="howto">
             <li>Choose a stake room: Play 10 or Play 20 demo points.</li>
-            <li>Choose your board number from 1 to 600. Each board has its own card, and only one player can take each board.</li>
-            <li>Wait for other players. The game starts after a short countdown.</li>
-            <li>Numbers are called automatically. In <b>Manual</b> mode, tap your numbers yourself. In <b>Automatic</b> mode, your card marks itself.</li>
-            <li>Complete a full line — row, column, or diagonal — then press <b>BINGO!</b> to win the pot of demo points.</li>
+            <li>Choose your board number from 1 to 600. Each board has its own card, and only one player can take each board. You may play <b>two boards</b> in the same game — each board costs one stake.</li>
+            <li>Wait for other players. The game starts after a short countdown. After each game, everyone still in the room moves to the next game and chooses boards again.</li>
+            <li>Numbers are called automatically. In <b>Manual</b> mode, tap your numbers yourself and press <b>BINGO!</b> when you complete a line. In <b>Automatic</b> mode, your cards mark themselves and BINGO is claimed for you automatically.</li>
+            <li>Complete a full line — row, column, or diagonal — on either board to win the pot of demo points.</li>
           </ol>
         </div>
       </section>
