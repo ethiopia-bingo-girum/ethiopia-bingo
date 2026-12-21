@@ -25,6 +25,7 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
 };
 
 function cleanId(v) {
@@ -120,12 +121,15 @@ function createServer(options = {}) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         return res.end('Not found');
       }
+      const ext = path.extname(file);
       res.writeHead(200, {
-        'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Length': content.length,
+        // The recorded voice sprite never changes; let phones cache it.
+        'Cache-Control': ext === '.mp3' ? 'public, max-age=86400' : 'no-cache',
         'X-Content-Type-Options': 'nosniff',
       });
-      res.end(content);
+      res.end(req.method === 'HEAD' ? undefined : content);
     });
   }
 
@@ -232,7 +236,7 @@ function createServer(options = {}) {
         }
       }
 
-      if (req.method === 'GET') return serveStatic(req, res, url.pathname);
+      if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, url.pathname);
       res.writeHead(405); res.end('Method not allowed');
     } catch (err) {
       const status = err.status || 500;
