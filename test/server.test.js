@@ -103,21 +103,28 @@ test('server serves the page and runs a real two-player room over HTTP + SSE', a
   }
 });
 
-test('recorded voice sprite exists and is served as audio/mpeg', async () => {
-  const sprite = path.join(__dirname, '..', 'public', 'audio', 'calls.mp3');
-  const stat = fs.statSync(sprite);
-  // 76 fixed 2.4s slots (75 calls + "Bingo!") at 48kbps mono.
-  assert.ok(stat.size > 500_000 && stat.size < 2_000_000, `sprite size ${stat.size}`);
+test('recorded voice sprites exist and are served as audio/mpeg', async () => {
+  // English (calls.mp3) and Amharic (calls-am.mp3, the default voice;
+  // its last slot is still the English "Bingo!").
+  const sprites = ['calls.mp3', 'calls-am.mp3'].map((name) => {
+    const sprite = path.join(__dirname, '..', 'public', 'audio', name);
+    const stat = fs.statSync(sprite);
+    // 76 fixed 2.4s slots (75 calls + "Bingo!") at 48kbps mono.
+    assert.ok(stat.size > 500_000 && stat.size < 2_000_000, `${name} size ${stat.size}`);
+    return { name, stat };
+  });
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-audio-'));
   const { server, manager } = createServer({ dataFile: path.join(dir, 'db.json') });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}/audio/calls.mp3`);
-    assert.equal(res.status, 200);
-    assert.match(res.headers.get('content-type'), /audio\/mpeg/);
-    const bytes = await res.arrayBuffer();
-    assert.equal(bytes.byteLength, stat.size);
+    for (const { name, stat } of sprites) {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/audio/${name}`);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /audio\/mpeg/);
+      const bytes = await res.arrayBuffer();
+      assert.equal(bytes.byteLength, stat.size);
+    }
   } finally {
     manager.close();
     await new Promise((r) => server.close(r));
