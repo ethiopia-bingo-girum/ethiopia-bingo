@@ -13,7 +13,8 @@ test('server serves the page and runs a real two-player room over HTTP + SSE', a
   const { server, manager } = createServer({
     dataFile: path.join(dir, 'db.json'),
     minPlayers: 2,
-    countdownSeconds: 0.05,
+    countdownSeconds: 5,
+    readyCountdownSeconds: 0.05,
     callIntervalMs: 25,
     resetSeconds: 0.05,
   });
@@ -128,7 +129,8 @@ test('HTTP: second board, remove-board refund, and claim endpoints', async () =>
   const { server, manager } = createServer({
     dataFile: path.join(dir, 'db.json'),
     minPlayers: 2,
-    countdownSeconds: 0.05,
+    countdownSeconds: 5,
+    readyCountdownSeconds: 0.05,
     callIntervalMs: 60000,
     resetSeconds: 0.05,
   });
@@ -308,7 +310,7 @@ test('multi-select: confirm two boards atomically; race fails without charging',
   }
 });
 
-test('choosing countdown is 30s (env clamped), server-synced, restarts full', async () => {
+test('choosing countdown is 30s (env clamped), server-synced, auto-starts at expiry', async () => {
   // A stray COUNTDOWN_SECONDS=5 on the host must not shrink it.
   const prev = process.env.COUNTDOWN_SECONDS;
   process.env.COUNTDOWN_SECONDS = '5';
@@ -343,7 +345,8 @@ test('choosing countdown is 30s (env clamped), server-synced, restarts full', as
     }
   }
 
-  // Expiry with too few confirmed restarts the FULL countdown.
+  // Expiry with only 1 of 2 confirmed auto-assigns a board to the
+  // other present player and starts — the countdown never loops.
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-count2-'));
   const { server, manager } = createServer({
     dataFile: path.join(dir2, 'db.json'),
@@ -366,15 +369,17 @@ test('choosing countdown is 30s (env clamped), server-synced, restarts full', as
     await post2('/api/join', { roomId: 'room-10-1', playerId: 'a', name: 'A' });
     await post2('/api/join', { roomId: 'room-10-1', playerId: 'b', name: 'B' });
     await post2('/api/choose-boards', { roomId: 'room-10-1', playerId: 'a', boardNumbers: [46, 10] });
-    // Only 1 of 2 confirmed: after expiry it must be counting again
-    // from the full duration, boards kept, not stuck/short-looping.
+    // Only 1 of 2 confirmed: after expiry the game has started and
+    // player b holds an auto-assigned board instead of looping.
     await sleep(400);
     const state = await (await fetch(`${base2}/api/room?roomId=room-10-1&playerId=a`)).json();
-    assert.equal(state.phase, 'countdown');
-    assert.equal(state.confirmedPlayers, 1);
+    assert.equal(state.phase, 'playing');
+    assert.equal(state.confirmedPlayers, 2);
     assert.deepEqual(state.you.boardNumbers, [46, 10]);
-    const remaining = state.countdownEndsAt - state.serverNow;
-    assert.ok(remaining > 0 && remaining <= 250, `remaining ${remaining}`);
+    const bBoards = state.players.find((pl) => pl.id === 'b').boardNumbers;
+    assert.equal(bBoards.length, 1);
+    assert.ok(![46, 10].includes(bBoards[0]));
+    assert.equal(state.pot, 30);
   } finally {
     manager.close();
     await new Promise((r) => server.close(r));

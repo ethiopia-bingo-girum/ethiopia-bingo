@@ -53,7 +53,7 @@ test('free top-up only works when balance is low', () => {
 });
 
 test('full game: countdown, calls, invalid claim, valid claim, prize and history', async () => {
-  const { store, manager } = setup();
+  const { store, manager } = setup({ countdownMs: 1000, readyCountdownMs: 30 });
   manager.join('room-10-1', 'alice', 'Alice');
   assert.equal(manager.roomState('room-10-1', 'alice').phase, 'waiting');
   manager.join('room-10-1', 'bob', 'Bob');
@@ -120,7 +120,7 @@ test('full game: countdown, calls, invalid claim, valid claim, prize and history
   // After the winner display, BOTH players are carried into the next
   // round automatically: fresh stake deducted, boards chosen again,
   // choosing countdown running — nobody is dropped or stuck.
-  await sleep(60);
+  await sleep(80); // reset (20ms) done, choosing (1000ms) still running
   const after = manager.roomState('room-10-1', 'alice');
   assert.equal(after.phase, 'countdown');
   assert.equal(after.players.length, 2);
@@ -257,7 +257,7 @@ test('queued players choose a board for the next game; boards reset after', asyn
   manager.close();
 });
 
-test('a player who never chooses a board is refunded when the game starts', async () => {
+test('a present player who never chooses gets an auto-assigned board', async () => {
   const { store, manager } = setup();
   manager.join('room-10-1', 'alice', 'Alice');
   manager.join('room-10-1', 'bob', 'Bob');
@@ -265,11 +265,17 @@ test('a player who never chooses a board is refunded when the game starts', asyn
   manager.chooseBoard('room-10-1', 'alice', 1);
   manager.chooseBoard('room-10-1', 'bob', 2);
   await sleep(60);
-  const state = manager.roomState('room-10-1', 'alice');
+  const state = manager.roomState('room-10-1', 'carol');
   assert.equal(state.phase, 'playing');
-  assert.equal(state.players.length, 2);
-  assert.equal(store.peekPlayer('carol').balance, 1000); // refunded
-  assert.equal(state.pot, 20);
+  assert.equal(state.players.length, 3);
+  // Carol is in the game with one random free board, stake kept.
+  assert.equal(state.you.inGame, true);
+  assert.equal(state.you.boardNumbers.length, 1);
+  assert.ok(![1, 2].includes(state.you.boardNumbers[0]));
+  assert.equal(state.you.autoAssigned, true);
+  assert.equal(state.players.find((pl) => pl.id === 'carol').boardNumbers.length, 1);
+  assert.equal(store.peekPlayer('carol').balance, 990);
+  assert.equal(state.pot, 30);
   manager.close();
 });
 
@@ -329,7 +335,7 @@ test('removing the second board refunds its stake; leaving refunds both', () => 
 });
 
 test('next round flow: finished -> choosing -> playing without rejoining', async () => {
-  const { manager } = setup();
+  const { manager } = setup({ countdownMs: 1000, readyCountdownMs: 30 });
   manager.join('room-10-1', 'alice', 'Alice');
   manager.join('room-10-1', 'bob', 'Bob');
   manager.chooseBoard('room-10-1', 'alice', 10);
@@ -342,7 +348,7 @@ test('next round flow: finished -> choosing -> playing without rejoining', async
   manager.claim('room-10-1', 'alice');
   assert.equal(manager.roomState('room-10-1', 'bob').phase, 'finished');
 
-  await sleep(60); // winner display, then choosing opens automatically
+  await sleep(60); // winner display (20ms), then choosing opens automatically
   let state = manager.roomState('room-10-1', 'bob');
   assert.equal(state.phase, 'countdown'); // choosing countdown running
   assert.equal(state.you.inGame, true);
@@ -381,18 +387,98 @@ test('lone player waits with their boards; second player starts the game', async
   manager.close();
 });
 
-test('choosing countdown restarts if not enough players confirmed', async () => {
-  const { manager } = setup();
+test('countdown expiry: 1 confirmed + 1 unconfirmed starts with auto board', async () => {
+  const { store, manager } = setup();
   manager.join('room-10-1', 'alice', 'Alice');
   manager.join('room-10-1', 'bob', 'Bob'); // countdown starts (20ms in tests)
   manager.chooseBoard('room-10-1', 'alice', 10);
-  // Bob never chooses: countdown expires, restarts, game does not start.
-  await sleep(35);
+  // Bob never chooses: at expiry the game starts anyway (no looping
+  // countdown) and Bob gets a random free board.
+  await sleep(80);
+  const state = manager.roomState('room-10-1', 'bob');
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.countdownEndsAt, null);
+  assert.equal(state.you.boardNumbers.length, 1);
+  assert.notEqual(state.you.boardNumbers[0], 10);
+  assert.equal(state.you.autoAssigned, true);
+  assert.equal(store.peekPlayer('bob').balance, 990); // one stake charged
+  assert.equal(state.pot, 20);
+  assert.deepEqual(manager.roomState('room-10-1', 'alice').you.boardNumbers, [10]);
+  manager.close();
+});
+
+test('countdown expiry: both present but unconfirmed starts with auto boards', async () => {
+  const { store, manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
+  // Simulate Bob's stake not yet paid, to prove auto-assign charges it.
+  const room = manager.rooms.get('room-10-1');
+  room.players.get('bob').stakePaid = 0;
+  room.pot -= 10;
+  store.peekPlayer('bob').balance += 10;
+  await sleep(80); // nobody chooses anything
+  const alice = manager.roomState('room-10-1', 'alice');
+  const bob = manager.roomState('room-10-1', 'bob');
+  assert.equal(alice.phase, 'playing');
+  assert.equal(alice.you.boardNumbers.length, 1);
+  assert.equal(bob.you.boardNumbers.length, 1);
+  assert.notEqual(alice.you.boardNumbers[0], bob.you.boardNumbers[0]);
+  assert.equal(store.peekPlayer('alice').balance, 990);
+  assert.equal(store.peekPlayer('bob').balance, 990); // charged at auto-assign
+  assert.equal(alice.pot, 20);
+  manager.close();
+});
+
+test('all confirmed early: countdown shortens so game starts quickly', async () => {
+  const { manager } = setup({ countdownMs: 5000, readyCountdownMs: 30 });
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
   let state = manager.roomState('room-10-1', 'alice');
   assert.equal(state.phase, 'countdown');
-  assert.deepEqual(state.you.boardNumbers, [10]); // board kept
-  // Bob chooses during the restarted countdown; then it starts.
+  assert.ok(state.countdownEndsAt - Date.now() > 4000); // full choosing time
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  state = manager.roomState('room-10-1', 'alice');
+  assert.ok(state.countdownEndsAt - Date.now() > 4000); // Bob not ready yet
   manager.chooseBoard('room-10-1', 'bob', 11);
+  state = manager.roomState('room-10-1', 'alice');
+  const remaining = state.countdownEndsAt - state.serverNow;
+  assert.ok(remaining > 0 && remaining <= 5000, `remaining ${remaining}`);
+  assert.ok(remaining <= 1000, `shortened remaining ${remaining}`); // ~30ms in tests
+  await sleep(100);
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'playing'); // started quickly, not after 5s
+  manager.close();
+});
+
+test('late joiner in shortened seconds who does not confirm queues', async () => {
+  const { store, manager } = setup({ countdownMs: 5000, readyCountdownMs: 40 });
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'bob', 11); // countdown shortens
+  manager.join('room-10-1', 'carol', 'Carol'); // joins, never confirms
+  await sleep(120);
+  const alice = manager.roomState('room-10-1', 'alice');
+  assert.equal(alice.phase, 'playing');
+  assert.equal(alice.players.length, 2);
+  const carol = manager.roomState('room-10-1', 'carol');
+  assert.equal(carol.you.inWaiting, true); // queued for next game
+  assert.equal(store.peekPlayer('carol').balance, 1000); // stake refunded
+  manager.close();
+});
+
+test('lone player: no countdown, no loop, waits for a second player', async () => {
+  const { manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  await sleep(80); // well past the choosing countdown length
+  let state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'waiting');
+  assert.equal(state.countdownEndsAt, null);
+  assert.equal(state.activePlayers, 1);
+  // Second player enters: choosing countdown begins, then auto-starts.
+  manager.join('room-10-1', 'bob', 'Bob');
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'countdown');
   await sleep(80);
   state = manager.roomState('room-10-1', 'alice');
   assert.equal(state.phase, 'playing');
