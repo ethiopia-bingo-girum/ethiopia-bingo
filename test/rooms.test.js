@@ -55,13 +55,15 @@ test('free top-up only works when balance is low', () => {
 test('full game: countdown, calls, invalid claim, valid claim, prize and history', async () => {
   const { store, manager } = setup();
   manager.join('room-10-1', 'alice', 'Alice');
+  assert.equal(manager.roomState('room-10-1', 'alice').phase, 'waiting');
   manager.join('room-10-1', 'bob', 'Bob');
-  // No countdown until both have chosen a board.
-  assert.equal(manager.roomState('room-10-1', 'alice').phase, 'waiting');
+  // Room filled: the visible board-choosing countdown starts at once,
+  // with a server-synced deadline both players can see.
+  const choosing = manager.roomState('room-10-1', 'alice');
+  assert.equal(choosing.phase, 'countdown');
+  assert.ok(choosing.countdownEndsAt > Date.now());
   manager.chooseBoard('room-10-1', 'alice', 123);
-  assert.equal(manager.roomState('room-10-1', 'alice').phase, 'waiting');
   manager.chooseBoard('room-10-1', 'bob', 7);
-  assert.equal(manager.roomState('room-10-1', 'alice').phase, 'countdown');
 
   await sleep(60);
   const state = manager.roomState('room-10-1', 'alice');
@@ -75,10 +77,10 @@ test('full game: countdown, calls, invalid claim, valid claim, prize and history
   // Force Alice's top row to be called, then mark it manually.
   const room = manager.rooms.get('room-10-1');
   const aliceEntry = room.players.get('alice');
-  const row = aliceEntry.card[0].slice();
+  const row = aliceEntry.boards[0].card[0].slice();
   room.called = row.slice();
   // Marking a number that was not called is rejected.
-  const uncalled = aliceEntry.card[1][0];
+  const uncalled = aliceEntry.boards[0].card[1][0];
   assert.throws(() => manager.mark('room-10-1', 'alice', uncalled), /not been called/);
   for (const n of row) manager.mark('room-10-1', 'alice', n);
 
@@ -95,11 +97,19 @@ test('full game: countdown, calls, invalid claim, valid claim, prize and history
   assert.equal(store.peekPlayer('alice').history[0].delta, 10);
   assert.equal(store.peekPlayer('bob').history[0].result, 'lose');
 
-  // Room resets and is ready for the next game.
+  // After the winner display, BOTH players are carried into the next
+  // round automatically: fresh stake deducted, boards chosen again,
+  // choosing countdown running — nobody is dropped or stuck.
   await sleep(60);
   const after = manager.roomState('room-10-1', 'alice');
-  assert.equal(after.phase, 'waiting');
-  assert.equal(after.players.length, 0);
+  assert.equal(after.phase, 'countdown');
+  assert.equal(after.players.length, 2);
+  assert.equal(after.you.inGame, true);
+  assert.equal(after.you.needsBoard, true);
+  assert.deepEqual(after.you.boardNumbers, []);
+  assert.equal(after.pot, 20);
+  assert.equal(store.peekPlayer('alice').balance, 1000); // 1010 - 10 next stake
+  assert.equal(store.peekPlayer('bob').balance, 980);    // 990 - 10 next stake
   manager.close();
 });
 
@@ -214,7 +224,7 @@ test('queued players choose a board for the next game; boards reset after', asyn
   // Alice wins; after reset Carol and Dave enter with their chosen boards
   // and the countdown starts because both confirmed.
   const room = manager.rooms.get('room-10-1');
-  const row = room.players.get('alice').card[0].slice();
+  const row = room.players.get('alice').boards[0].card[0].slice();
   room.called = row.slice();
   for (const n of row) manager.mark('room-10-1', 'alice', n);
   manager.claim('room-10-1', 'alice');
@@ -240,5 +250,180 @@ test('a player who never chooses a board is refunded when the game starts', asyn
   assert.equal(state.players.length, 2);
   assert.equal(store.peekPlayer('carol').balance, 1000); // refunded
   assert.equal(state.pot, 20);
+  manager.close();
+});
+
+test('two boards: double stake, both taken, win on second board', async () => {
+  const { store, manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  const res = manager.chooseBoard('room-10-1', 'alice', 46, { mode: 'add' });
+  assert.deepEqual(res.boardNumbers, [10, 46]);
+  assert.equal(store.peekPlayer('alice').balance, 980); // 2 x 10 stake
+  let state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.pot, 30); // alice 20 + bob 10
+  assert.deepEqual(state.takenBoards.sort((a, b) => a - b), [10, 46]);
+  assert.equal(state.you.boards.length, 2);
+  assert.equal(state.players.find((p) => p.id === 'alice').boardNumbers.length, 2);
+  // A third board is refused; Bob cannot take either of Alice's boards.
+  assert.throws(() => manager.chooseBoard('room-10-1', 'alice', 47, { mode: 'add' }), /maximum/);
+  assert.throws(() => manager.chooseBoard('room-10-1', 'bob', 46), /already taken/);
+  assert.throws(() => manager.chooseBoard('room-10-1', 'bob', 10), /already taken/);
+  manager.chooseBoard('room-10-1', 'bob', 7);
+  await sleep(60);
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'playing');
+
+  // Win on the SECOND board; announcement names that board.
+  const room = manager.rooms.get('room-10-1');
+  const second = room.players.get('alice').boards[1];
+  const row = second.card[0].slice();
+  room.called = row.slice();
+  for (const n of row) manager.mark('room-10-1', 'alice', n);
+  const { winner } = manager.claim('room-10-1', 'alice');
+  assert.equal(winner.boardNumber, 46);
+  assert.match(manager.roomState('room-10-1', 'bob').message, /Alice wins with Board № 46/);
+  assert.equal(winner.prize, 30);
+  assert.equal(store.peekPlayer('alice').balance, 1010); // 980 + 30 pot
+  assert.equal(store.peekPlayer('alice').history[0].stake, 20);
+  assert.deepEqual(store.peekPlayer('alice').history[0].boardNumbers, [10, 46]);
+  manager.close();
+});
+
+test('removing the second board refunds its stake; leaving refunds both', () => {
+  const { store, manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'alice', 46, { mode: 'add' });
+  assert.equal(store.peekPlayer('alice').balance, 980);
+  manager.removeBoard('room-10-1', 'alice', 46);
+  assert.equal(store.peekPlayer('alice').balance, 990); // second stake back
+  assert.deepEqual(manager.roomState('room-10-1', 'alice').takenBoards, [10]);
+  // Re-adding charges again; leaving before start refunds everything.
+  manager.chooseBoard('room-10-1', 'alice', 46, { mode: 'add' });
+  assert.equal(store.peekPlayer('alice').balance, 980);
+  manager.leave('room-10-1', 'alice');
+  assert.equal(store.peekPlayer('alice').balance, 1000);
+  manager.close();
+});
+
+test('next round flow: finished -> choosing -> playing without rejoining', async () => {
+  const { manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'bob', 11);
+  await sleep(60);
+  const room = manager.rooms.get('room-10-1');
+  const row = room.players.get('alice').boards[0].card[0].slice();
+  room.called = row.slice();
+  for (const n of row) manager.mark('room-10-1', 'alice', n);
+  manager.claim('room-10-1', 'alice');
+  assert.equal(manager.roomState('room-10-1', 'bob').phase, 'finished');
+
+  await sleep(60); // winner display, then choosing opens automatically
+  let state = manager.roomState('room-10-1', 'bob');
+  assert.equal(state.phase, 'countdown'); // choosing countdown running
+  assert.equal(state.you.inGame, true);
+  assert.equal(state.you.needsBoard, true);
+  assert.ok(state.countdownEndsAt > Date.now() - 1000);
+
+  // Both choose again (Bob takes two boards this time); game starts
+  // on its own when the choosing countdown ends.
+  manager.chooseBoard('room-10-1', 'alice', 20);
+  manager.chooseBoard('room-10-1', 'bob', 21);
+  manager.chooseBoard('room-10-1', 'bob', 22, { mode: 'add' });
+  await sleep(80);
+  state = manager.roomState('room-10-1', 'bob');
+  assert.equal(state.phase, 'playing');
+  assert.equal(state.gameId, 2);
+  assert.deepEqual(state.you.boardNumbers, [21, 22]);
+  assert.equal(state.pot, 30);
+  manager.close();
+});
+
+test('lone player waits with their boards; second player starts the game', async () => {
+  const { manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'alice', 46, { mode: 'add' });
+  await sleep(60); // well past the choosing countdown length
+  let state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'waiting'); // not stuck, just waiting
+  assert.deepEqual(state.you.boardNumbers, [10, 46]); // boards kept
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'bob', 11);
+  await sleep(80);
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'playing');
+  assert.deepEqual(state.you.boardNumbers, [10, 46]);
+  manager.close();
+});
+
+test('choosing countdown restarts if not enough players confirmed', async () => {
+  const { manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob'); // countdown starts (20ms in tests)
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  // Bob never chooses: countdown expires, restarts, game does not start.
+  await sleep(35);
+  let state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'countdown');
+  assert.deepEqual(state.you.boardNumbers, [10]); // board kept
+  // Bob chooses during the restarted countdown; then it starts.
+  manager.chooseBoard('room-10-1', 'bob', 11);
+  await sleep(80);
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.phase, 'playing');
+  manager.close();
+});
+
+test('player who cannot afford next stake sits out, tops up, rejoins', async () => {
+  const { store, manager } = setup();
+  store.getPlayer('alice', 'Alice').balance = 15;
+  manager.join('room-10-1', 'alice', 'Alice'); // balance 5
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'bob', 11);
+  await sleep(60);
+  const room = manager.rooms.get('room-10-1');
+  const row = room.players.get('bob').boards[0].card[0].slice();
+  room.called = row.slice();
+  for (const n of row) manager.mark('room-10-1', 'bob', n);
+  manager.claim('room-10-1', 'bob'); // Alice balance stays 5
+  await sleep(60);
+  let state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.you.sitOut, true); // clear state, not stuck/vanished
+  assert.equal(state.you.inGame, false);
+  manager.topup('alice', 'Alice');
+  manager.join('room-10-1', 'alice', 'Alice');
+  state = manager.roomState('room-10-1', 'alice');
+  assert.equal(state.you.inGame, true);
+  assert.equal(state.you.needsBoard, true);
+  manager.close();
+});
+
+test('queued player chooses two boards for next game and pays both stakes', async () => {
+  const { store, manager } = setup();
+  manager.join('room-10-1', 'alice', 'Alice');
+  manager.join('room-10-1', 'bob', 'Bob');
+  manager.chooseBoard('room-10-1', 'alice', 10);
+  manager.chooseBoard('room-10-1', 'bob', 11);
+  await sleep(60);
+  manager.join('room-10-1', 'carol', 'Carol');
+  manager.chooseBoard('room-10-1', 'carol', 30);
+  manager.chooseBoard('room-10-1', 'carol', 31, { mode: 'add' });
+  assert.equal(store.peekPlayer('carol').balance, 1000); // not charged yet
+  const room = manager.rooms.get('room-10-1');
+  const row = room.players.get('alice').boards[0].card[0].slice();
+  room.called = row.slice();
+  for (const n of row) manager.mark('room-10-1', 'alice', n);
+  manager.claim('room-10-1', 'alice');
+  await sleep(60);
+  const carol = manager.roomState('room-10-1', 'carol');
+  assert.equal(carol.you.inGame, true);
+  assert.deepEqual(carol.you.boardNumbers, [30, 31]);
+  assert.equal(store.peekPlayer('carol').balance, 980); // both stakes paid
   manager.close();
 });

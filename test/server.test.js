@@ -122,3 +122,56 @@ test('recorded voice sprite exists and is served as audio/mpeg', async () => {
     await new Promise((r) => server.close(r));
   }
 });
+
+test('HTTP: second board, remove-board refund, and claim endpoints', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'girum-bingo-two-'));
+  const { server, manager } = createServer({
+    dataFile: path.join(dir, 'db.json'),
+    minPlayers: 2,
+    countdownSeconds: 0.05,
+    callIntervalMs: 60000,
+    resetSeconds: 0.05,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = async (p, body) => {
+    const res = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json() };
+  };
+  try {
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'alice', name: 'Alice' });
+    await post('/api/join', { roomId: 'room-10-1', playerId: 'bob', name: 'Bob' });
+    await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'alice', boardNumber: 10 });
+    const add = await post('/api/choose-board', {
+      roomId: 'room-10-1', playerId: 'alice', boardNumber: 46, mode: 'add',
+    });
+    assert.equal(add.status, 200);
+    assert.deepEqual(add.data.state.you.boardNumbers, [10, 46]);
+    assert.equal(add.data.state.you.balance, 980);
+    assert.equal(add.data.state.you.boards.length, 2);
+    // Bob racing for Alice's second board is rejected.
+    const race = await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'bob', boardNumber: 46 });
+    assert.equal(race.status, 409);
+    // Removing the second board refunds its stake over HTTP too.
+    const removed = await post('/api/remove-board', { roomId: 'room-10-1', playerId: 'alice', boardNumber: 46 });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(removed.data.state.you.boardNumbers, [10]);
+    assert.equal(removed.data.state.you.balance, 990);
+    // Re-add, Bob chooses, game starts; claim endpoint validates.
+    await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'alice', boardNumber: 46, mode: 'add' });
+    await post('/api/choose-board', { roomId: 'room-10-1', playerId: 'bob', boardNumber: 11 });
+    await sleep(150);
+    const state = await (await fetch(`${base}/api/room?roomId=room-10-1&playerId=alice`)).json();
+    assert.equal(state.phase, 'playing');
+    assert.deepEqual(state.you.boardNumbers, [10, 46]);
+    const claim = await post('/api/claim', { roomId: 'room-10-1', playerId: 'alice' });
+    assert.equal(claim.status, 400); // nothing marked yet: not bingo
+  } finally {
+    manager.close();
+    await new Promise((r) => server.close(r));
+  }
+});
