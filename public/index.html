@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Girum Bingo</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="banner">
+      <div class="banner-top">
+        <span class="demo-badge">DEMO · fake points</span>
+        <button id="balance-pill" class="balance-pill" type="button" title="Show / hide balance">
+          <span class="coin">●</span>
+          <span id="balance-value">…</span>
+          <span id="balance-eye" aria-hidden="true">👁</span>
+        </button>
+      </div>
+      <h1>Welcome to Girum Bingo</h1>
+      <p id="welcome-name" class="welcome-name"></p>
+    </header>
+
+    <main>
+      <!-- GAME TAB -->
+      <section id="view-game" class="view active">
+        <div id="lobby">
+          <h2 class="section-title">Choose Your Stake</h2>
+          <p class="hint">Demo points only — no deposit, no real money. Win the pot of demo points!</p>
+          <div id="stake-buttons"></div>
+        </div>
+
+        <div id="room" hidden>
+          <div class="stats-row">
+            <div class="stat"><span class="stat-label">Game ID</span><span id="stat-game" class="stat-value">–</span></div>
+            <div class="stat"><span class="stat-label">Derash</span><span id="stat-pot" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Players</span><span id="stat-players" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Stake</span><span id="stat-stake" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">Called</span><span id="stat-called" class="stat-value">0</span></div>
+          </div>
+
+          <div id="room-message" class="room-message" hidden></div>
+
+          <div class="game-layout">
+            <div id="board" class="board" aria-label="Called numbers board"></div>
+
+            <div class="side-panel">
+              <div class="current-call">
+                <span class="current-label">Current Call</span>
+                <div id="current-ball" class="ball ball-large">–</div>
+              </div>
+              <div id="recent-balls" class="recent-balls"></div>
+              <div class="toggles">
+                <button id="sound-toggle" class="toggle" type="button">🔊 Sound</button>
+                <button id="auto-toggle" class="toggle" type="button">Auto OFF</button>
+              </div>
+              <div id="room-label" class="room-label"></div>
+              <p id="waiting-text" class="waiting-text"></p>
+              <div id="players-list" class="players-list"></div>
+            </div>
+          </div>
+
+          <div id="card-area">
+            <div class="card-head">
+              <h3>Your Card</h3>
+              <div class="mode-switch" role="group" aria-label="Marking mode">
+                <button id="mode-manual" type="button" class="mode-btn active">Manual</button>
+                <button id="mode-automatic" type="button" class="mode-btn">Automatic</button>
+              </div>
+            </div>
+            <div id="my-card" class="my-card"></div>
+            <p id="card-hint" class="hint"></p>
+          </div>
+
+          <button id="join-next" class="big-btn join-btn" type="button" hidden>Join next game</button>
+          <button id="bingo-btn" class="big-btn bingo-btn" type="button">BINGO!</button>
+
+          <div class="room-actions">
+            <button id="leave-btn" class="action-btn leave" type="button">Leave</button>
+            <button id="refresh-btn" class="action-btn refresh" type="button">Refresh</button>
+            <button id="automatic-btn" class="action-btn automatic" type="button">Automatic</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- HISTORY TAB -->
+      <section id="view-history" class="view">
+        <h2 class="section-title">History</h2>
+        <div id="history-list"></div>
+      </section>
+
+      <!-- WALLET TAB -->
+      <section id="view-wallet" class="view">
+        <h2 class="section-title">Wallet</h2>
+        <div class="wallet-card">
+          <span class="stat-label">Demo balance</span>
+          <div id="wallet-balance" class="wallet-balance">…</div>
+          <p class="hint">These are fake demo points for fun only. They cannot be deposited, withdrawn, or exchanged for real money.</p>
+          <button id="topup-btn" class="big-btn join-btn" type="button">Free top-up</button>
+          <p id="topup-hint" class="hint"></p>
+        </div>
+      </section>
+
+      <!-- PROFILE TAB -->
+      <section id="view-profile" class="view">
+        <h2 class="section-title">Profile</h2>
+        <div class="wallet-card" id="profile-card"></div>
+        <div class="wallet-card">
+          <h3>How to play</h3>
+          <ol class="howto">
+            <li>Choose a stake room: Play 10 or Play 20 demo points.</li>
+            <li>Wait for other players. The game starts after a short countdown.</li>
+            <li>Numbers are called automatically. In <b>Manual</b> mode, tap your numbers yourself. In <b>Automatic</b> mode, your card marks itself.</li>
+            <li>Complete a full line — row, column, or diagonal — then press <b>BINGO!</b> to win the pot of demo points.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button type="button" data-view="game" class="nav-btn active">🎱<span>Game</span></button>
+      <button type="button" data-view="history" class="nav-btn">🕘<span>History</span></button>
+      <button type="button" data-view="wallet" class="nav-btn">👛<span>Wallet</span></button>
+      <button type="button" data-view="profile" class="nav-btn">👤<span>Profile</span></button>
+    </nav>
+
+    <div id="toast" class="toast" hidden></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
