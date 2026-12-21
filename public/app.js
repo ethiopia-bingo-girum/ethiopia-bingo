@@ -37,6 +37,7 @@ let mode = 'manual'; // manual by default, like the real game
 let soundOn = true;
 let balanceHidden = localStorage.getItem('gb_hide_balance') === '1';
 let lastCalledCount = 0;
+let announcedWinnerGameId = null;
 let countdownTimer = null;
 let selectedBoard = null;   // board shown in the picker preview
 let pickerTakenKey = '';    // avoid rebuilding the 600-button grid needlessly
@@ -67,17 +68,43 @@ async function api(path, body) {
 const me = () => ({ playerId, name: playerName });
 
 // ---- sound ----
-// Browsers (including Telegram's web view) keep audio locked until the
-// player taps something, so unlock on the first tap and resume as needed.
+// Voice calls are pre-recorded audio served by the game itself
+// (public/audio/calls.mp3): speechSynthesis does not speak inside
+// Telegram's Android web view, so we never rely on it. The sprite holds
+// 76 fixed 2.4s slots: slot n-1 says e.g. "N thirty-nine" for ball n,
+// and slot 75 says "Bingo!".
+const CALL_SLOT_SECONDS = 2.4;
+const BINGO_SLOT = 75;
 let audioCtx = null;
+let callsBuffer = null;
+let callsLoading = null;
+let callsFailed = false;
+let currentVoiceSource = null;
+
+function loadCalls() {
+  if (callsBuffer || callsFailed) return Promise.resolve(callsBuffer);
+  if (!callsLoading) {
+    callsLoading = fetch('/audio/calls.mp3')
+      .then((res) => {
+        if (!res.ok) throw new Error(`calls.mp3 ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((bytes) => audioCtx.decodeAudioData(bytes))
+      .then((buffer) => { callsBuffer = buffer; return buffer; })
+      .catch(() => { callsFailed = true; return null; });
+  }
+  return callsLoading;
+}
+
+// Browsers (including Telegram's web view) keep audio locked until the
+// player taps something, so unlock on the first tap, resume as needed,
+// and preload the voice sprite so the first call is not delayed.
 function unlockAudio() {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
+    loadCalls();
   } catch (_) { /* sound is optional */ }
-  try {
-    if (window.speechSynthesis) window.speechSynthesis.getVoices();
-  } catch (_) { /* voice is optional */ }
 }
 document.addEventListener('pointerdown', unlockAudio);
 document.addEventListener('touchstart', unlockAudio, { passive: true });
@@ -90,28 +117,65 @@ function beep() {
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.frequency.value = 880;
-    g.gain.setValueAtTime(0.12, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+    g.gain.setValueAtTime(0.05, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
     o.connect(g).connect(audioCtx.destination);
     o.start();
-    o.stop(audioCtx.currentTime + 0.25);
+    o.stop(audioCtx.currentTime + 0.12);
   } catch (_) { /* sound is optional */ }
 }
 
-// Announce each called ball out loud, like a real bingo caller.
-function announceCall(n) {
-  if (!soundOn || !n) return;
-  beep();
+function playSlot(slot) {
+  const source = audioCtx.createBufferSource();
+  source.buffer = callsBuffer;
+  source.connect(audioCtx.destination);
+  if (currentVoiceSource) {
+    try { currentVoiceSource.stop(); } catch (_) { /* already ended */ }
+  }
+  currentVoiceSource = source;
+  source.start(0, slot * CALL_SLOT_SECONDS, CALL_SLOT_SECONDS);
+}
+
+// Last-resort fallback only if the recorded sprite cannot load.
+function speakFallback(text) {
   try {
     if (!window.speechSynthesis) return;
-    const letter = LETTERS[Math.floor((n - 1) / 15)];
-    const utter = new SpeechSynthesisUtterance(`${letter} ${n}`);
+    const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'en-US';
     utter.rate = 0.9;
     utter.volume = 1;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utter);
   } catch (_) { /* voice is optional */ }
+}
+
+// Announce each called ball out loud, like a real bingo caller:
+// ball 39 -> "N thirty-nine".
+function announceCall(n) {
+  if (!soundOn || !n) return;
+  announceSlot(n - 1, `${LETTERS[Math.floor((n - 1) / 15)]} ${n}`);
+}
+
+function announceBingo() {
+  if (!soundOn) return;
+  announceSlot(BINGO_SLOT, 'Bingo!');
+}
+
+function announceSlot(slot, fallbackText) {
+  try {
+    unlockAudio();
+    if (!audioCtx) { speakFallback(fallbackText); return; }
+    if (callsBuffer) { playSlot(slot); return; }
+    if (callsFailed) { beep(); speakFallback(fallbackText); return; }
+    // Sprite still loading: play as soon as it is ready.
+    loadCalls().then((buffer) => {
+      if (!soundOn) return;
+      if (buffer) playSlot(slot);
+      else { beep(); speakFallback(fallbackText); }
+    });
+  } catch (_) {
+    speakFallback(fallbackText);
+  }
 }
 
 // ---- lobby / tabs ----
@@ -334,6 +398,11 @@ function renderRoom(state) {
     if (mode === 'automatic') autoMark(state);
   }
   lastCalledCount = state.called.length;
+
+  if (state.winner && announcedWinnerGameId !== state.gameId) {
+    announcedWinnerGameId = state.gameId;
+    announceBingo();
+  }
 
   if (state.you.balance !== null && lobby) {
     lobby.balance = state.you.balance;
