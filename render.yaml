@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: girum-bingo
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: MIN_PLAYERS
+        value: "2"
+      - key: COUNTDOWN_SECONDS
+        value: "10"
+      - key: CALL_INTERVAL_MS
+        value: "4000"

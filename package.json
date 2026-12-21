@@ -1,0 +1,13 @@
+{
+  "description": "Girum Bingo \u2014 real-multiplayer Telegram Mini App bingo with fake demo points only. No deposit, no withdrawal, no real money.",
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "girum-bingo-telegram",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "version": "1.0.0"
+}
