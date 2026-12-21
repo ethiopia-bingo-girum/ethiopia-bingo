@@ -6,7 +6,7 @@
   <title>Girum Bingo</title>
   <!-- Version query busts Telegram web-view caches after each update;
        bump it whenever app.js/styles.css change. -->
-  <link rel="stylesheet" href="/styles.css?v=20261221d">
+  <link rel="stylesheet" href="/styles.css?v=20261221f">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -163,8 +163,22 @@
       </div>
     </div>
 
+    <!-- Winner display: the winning board big in front for everyone,
+         shown for the 5-second winner period, then board choosing
+         for the next game opens by itself. -->
+    <div id="winner-overlay" class="winner-overlay" hidden role="dialog" aria-live="polite" aria-label="Winner">
+      <div class="winner-panel">
+        <div class="winner-bingo">🎉 BINGO!</div>
+        <div id="winner-name" class="winner-name"></div>
+        <div id="winner-board" class="winner-board"></div>
+        <div id="winner-card" class="winner-card"></div>
+        <div id="winner-prize" class="winner-prize"></div>
+        <div id="winner-next" class="winner-next"></div>
+      </div>
+    </div>
+
     <div id="toast" class="toast" hidden></div>
   </div>
-  <script src="/app.js?v=20261221d"></script>
+  <script src="/app.js?v=20261221f"></script>
 </body>
 </html>

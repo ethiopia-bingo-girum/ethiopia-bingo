@@ -599,3 +599,57 @@ body.in-room.action-open #room { padding-bottom: 96px; }
 @media (max-height: 700px) {
   body.in-room.action-open #room { padding-bottom: 96px; }
 }
+
+/* Winner display in front: winning board big for everyone */
+.winner-overlay {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10, 5, 28, .72);
+  padding: 12px;
+}
+.winner-overlay[hidden] { display: none; }
+.winner-panel {
+  width: min(94vw, 400px);
+  max-height: 96dvh; overflow-y: auto;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 2px solid var(--gold);
+  border-radius: 22px;
+  padding: 16px 16px 14px;
+  text-align: center;
+  box-shadow: 0 18px 50px rgba(0,0,0,.65), 0 0 34px rgba(245,158,11,.45);
+  animation: winner-pop .35s ease-out;
+}
+@keyframes winner-pop {
+  from { transform: scale(.82); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.winner-bingo {
+  font-size: clamp(34px, 11vw, 48px); font-weight: 900; letter-spacing: .02em;
+  color: #fbbf24; text-shadow: 0 3px 0 #b45309, 0 6px 18px rgba(0,0,0,.5);
+  line-height: 1.05;
+}
+.winner-name { font-size: clamp(19px, 6vw, 25px); font-weight: 900; color: #fff; margin-top: 4px; overflow-wrap: anywhere; }
+.winner-board { font-size: clamp(24px, 8vw, 34px); font-weight: 900; color: #fcd34d; margin: 2px 0 10px; }
+.winner-card {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
+  width: min(80vw, 330px); margin: 0 auto;
+  background: var(--bg-2); border: 2px solid var(--violet);
+  border-radius: 16px; padding: 8px;
+}
+.winner-card .card-col-head { font-size: clamp(15px, 5vw, 20px); padding: 3px 0; border-radius: 8px; }
+.winner-cell {
+  aspect-ratio: 1; border: 1px solid var(--line); border-radius: 9px;
+  background: #fff; color: #1f2430;
+  font-size: clamp(16px, 5.6vw, 23px); font-weight: 900;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.winner-cell.called { background: #fef3c7; outline: 2px dashed var(--gold); outline-offset: -2px; }
+.winner-cell.marked { background: var(--teal); color: #fff; border-color: #2dd4bf; }
+.winner-cell.free { background: var(--gold); color: #fff; font-size: clamp(10px, 3.4vw, 13px); }
+.winner-cell.win-line {
+  background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #451a03;
+  border-color: #fff; outline: 2px solid #fff; outline-offset: -2px;
+  box-shadow: 0 0 14px rgba(251,191,36,.95);
+}
+.winner-prize { font-size: clamp(17px, 5.4vw, 22px); font-weight: 900; color: #fbbf24; margin-top: 12px; }
+.winner-next { font-size: 13.5px; font-weight: 700; color: var(--muted); margin-top: 4px; min-height: 18px; }

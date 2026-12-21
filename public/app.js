@@ -40,6 +40,8 @@ let lastCalledCount = 0;
 let lastGameId = null;
 let announcedWinnerGameId = null;
 let countdownTimer = null;
+let winnerTimer = null;
+let winnerOverlayKey = null; // gameId+board currently shown in front
 let selectedBoards = [];    // boards tapped in the picker (up to 2, both stay selected)
 const boardCardCache = new Map();
 let pickerTakenKey = '';    // avoid rebuilding the 600-button grid needlessly
@@ -300,6 +302,60 @@ function ballClass(n) {
   return n ? `ball-${LETTERS[Math.floor((n - 1) / 15)].toLowerCase()}` : '';
 }
 
+/**
+ * Winner display in front: when someone wins, every player's screen
+ * shows the winning board big — name, board number, the full card
+ * with the winning line glowing, and the prize — for the winner
+ * period, then it dismisses itself as next-game choosing opens.
+ */
+function renderWinnerOverlay(state) {
+  const overlay = $('winner-overlay');
+  const w = state.phase === 'finished' ? state.winner : null;
+  if (!w || !w.card) {
+    overlay.hidden = true;
+    winnerOverlayKey = null;
+    clearInterval(winnerTimer);
+    winnerTimer = null;
+    return;
+  }
+  const key = `${state.gameId}:${w.id}:${w.boardNumber}`;
+  if (winnerOverlayKey !== key) {
+    winnerOverlayKey = key;
+    const marked = new Set(w.marked || []);
+    const called = new Set(w.called || state.called || []);
+    const lineCells = new Set((w.line || []).map(([r, c]) => `${r},${c}`));
+    $('winner-name').textContent = w.id === playerId ? `${w.name} (you) wins!` : `${w.name} wins!`;
+    $('winner-board').textContent = `Board № ${w.boardNumber}`;
+    let html = LETTERS.map((l) => `<div class="card-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
+    w.card.forEach((row, r) => {
+      row.forEach((v, c) => {
+        const line = lineCells.has(`${r},${c}`) ? ' win-line' : '';
+        if (v === 0) {
+          html += `<div class="winner-cell free${line}">FREE</div>`;
+        } else {
+          const cls = marked.has(v) ? ' marked' : called.has(v) ? ' called' : '';
+          html += `<div class="winner-cell${cls}${line}">${v}</div>`;
+        }
+      });
+    });
+    $('winner-card').innerHTML = html;
+    $('winner-prize').textContent = `Prize: ${w.prize} demo points`;
+  }
+  overlay.hidden = false;
+  const updateNext = () => {
+    if (!roomState || !roomState.winner || roomState.phase !== 'finished') return;
+    const endsAt = roomState.winner.displayEndsAt;
+    const secs = endsAt
+      ? Math.max(0, Math.ceil((endsAt - (Date.now() + clockOffsetMs)) / 1000))
+      : roomState.winner.displaySeconds || 5;
+    $('winner-next').textContent =
+      `Next game: board choosing opens in ${secs}s…`;
+  };
+  updateNext();
+  clearInterval(winnerTimer);
+  winnerTimer = setInterval(updateNext, 250);
+}
+
 function renderRoom(state) {
   roomState = state;
   document.body.classList.add('in-room');
@@ -322,6 +378,8 @@ function renderRoom(state) {
   const msg = $('room-message');
   if (state.message) { msg.textContent = state.message; msg.hidden = false; }
   else msg.hidden = true;
+
+  renderWinnerOverlay(state);
 
   // Board: 5 columns B I N G O, numbers running down each column.
   let boardHtml = LETTERS.map((l) => `<div class="board-col-head col-${l.toLowerCase()}">${l}</div>`).join('');
@@ -481,14 +539,18 @@ function updateWaitingText() {
     const remaining = Math.ceil((s.countdownEndsAt - (Date.now() + clockOffsetMs)) / 1000);
     const secs = Math.min(s.countdownSeconds || 30, Math.max(0, remaining));
     el.textContent = s.you.needsBoard
-      ? `ቦርድዎን ይምረጡ! Choose your board(s) — game starts in ${secs}s`
+      ? `ቦርድዎን ይምረጡ! Choose your board(s) — game starts in ${secs}s (or a board is chosen for you)`
       : `ጨዋታው በ ${secs} ሰከንድ ይጀምራል… Game starts in ${secs}s (${s.confirmedPlayers} ready — you can still add/change boards)`;
   } else if (s.you.sitOut) {
     el.textContent = 'Sitting out — top up in Wallet, then join the next game.';
+  } else if (s.phase === 'waiting') {
+    // Fewer than minPlayers present: no countdown, just waiting.
+    const present = s.activePlayers ?? s.confirmedPlayers;
+    el.textContent = s.you.needsBoard
+      ? `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… Waiting for players (${present}/${s.minPlayers}) — choose your board (1–600) meanwhile`
+      : `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… Waiting for players (${present}/${s.minPlayers} ready)`;
   } else if (s.you.needsBoard) {
     el.textContent = 'ቦርድዎን ይምረጡ — Choose your board (1–600) to play.';
-  } else if (s.phase === 'waiting') {
-    el.textContent = `ሌሎች ተጫዋቾች እስኪገቡ እየጠበቅን ነው… Waiting for players (${s.confirmedPlayers}/${s.minPlayers} ready)`;
   } else if (s.phase === 'playing') {
     el.textContent = s.you.inWaiting ? 'Queued for the next game — choose your board(s)…' : 'Good luck! 🍀';
   } else if (s.phase === 'finished') {
@@ -956,6 +1018,10 @@ $('leave-btn').addEventListener('click', async () => {
   currentRoomId = null;
   roomState = null;
   $('action-bar').hidden = true;
+  $('winner-overlay').hidden = true;
+  winnerOverlayKey = null;
+  clearInterval(winnerTimer);
+  winnerTimer = null;
   document.body.classList.remove(
     'in-room', 'picker-open', 'action-open',
     'phase-waiting', 'phase-countdown', 'phase-playing', 'phase-finished'
