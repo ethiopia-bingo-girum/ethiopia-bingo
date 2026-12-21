@@ -11,12 +11,17 @@ points and can take a free top-up when their balance gets low.
 
 - Three stake rooms, like the example: **Play 10 № 1**, **Play 10 № 2**,
   **Play 20 № 3** (stakes are demo points).
-- Real players who open the Mini App join the same room. Each player gets
-  their own 75-ball card (B 1–15, I 16–30, N 31–45, G 46–60, O 61–75,
-  FREE centre).
-- When enough players have joined (default 2), a short countdown runs and
-  the game starts. Players who arrive during a game are queued for the
-  next one.
+- Real players who open the Mini App join the same room, then each player
+  chooses a **board number from 1 to 600** (scrollable picker, type-a-number
+  jump, or Random board, with a card preview before confirming). Board N
+  always has the same fixed 75-ball card (B 1–15, I 16–30, N 31–45,
+  G 46–60, O 61–75, FREE centre), and only one player can hold each board
+  per game — taken boards are greyed out and the server rejects races.
+- When enough players have confirmed boards (default 2), a short countdown
+  runs and the game starts. Players who arrive during a game are queued
+  for the next one and choose their board while they wait. Boards reset
+  every game, so everyone chooses again. Your card sits in the side column
+  under Current Call, next to the 1–75 board.
 - The server calls numbers for everybody at the same time. The 1–75 board,
   Current Call ball, recent balls, Game ID / Derash (prize pot) / Players /
   Stake / Called stats, players list, and Amharic waiting message all update
@@ -26,7 +31,8 @@ points and can take a free top-up when their balance gets low.
   Manual/Automatic switch, the Auto toggle, or the green Automatic button.
 - Complete a full line (row, column, or diagonal) and press the big
   **BINGO!** button. The server checks your card, the called numbers, and
-  your marks before paying the pot of demo points to the winner.
+  your marks before paying the pot of demo points to the winner. The
+  winner announcement shows the winner's name and board number.
 - Leaving before the game starts refunds your stake. Leaving mid-game
   forfeits it to the pot. If all 75 numbers are called with no bingo,
   stakes are refunded.

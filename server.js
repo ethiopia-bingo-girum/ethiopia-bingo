@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Store } = require('./lib/store');
 const { RoomManager } = require('./lib/rooms');
+const game = require('./lib/game');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME = {
@@ -142,6 +143,14 @@ function createServer(options = {}) {
         return sendJson(res, 200, manager.lobbyState(playerId, name));
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/board') {
+        const boardNumber = Number(url.searchParams.get('boardNumber'));
+        if (!game.isValidBoardNumber(boardNumber)) {
+          return sendJson(res, 400, { error: `boardNumber must be 1-${game.BOARD_COUNT}` });
+        }
+        return sendJson(res, 200, { boardNumber, card: game.boardCard(boardNumber) });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/room') {
         const playerId = cleanId(url.searchParams.get('playerId'));
         const roomId = url.searchParams.get('roomId');
@@ -189,6 +198,13 @@ function createServer(options = {}) {
         switch (url.pathname) {
           case '/api/join': {
             const result = manager.join(roomId, playerId, name);
+            return sendJson(res, 200, { ...result, state: manager.roomState(roomId, playerId) });
+          }
+          case '/api/choose-board': {
+            const result = manager.chooseBoard(
+              roomId, playerId,
+              typeof body.boardNumber === 'number' ? body.boardNumber : NaN
+            );
             return sendJson(res, 200, { ...result, state: manager.roomState(roomId, playerId) });
           }
           case '/api/leave': {
