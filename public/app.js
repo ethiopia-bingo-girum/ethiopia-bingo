@@ -65,11 +65,26 @@ async function api(path, body) {
 const me = () => ({ playerId, name: playerName });
 
 // ---- sound ----
+// Browsers (including Telegram's web view) keep audio locked until the
+// player taps something, so unlock on the first tap and resume as needed.
 let audioCtx = null;
+function unlockAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (_) { /* sound is optional */ }
+  try {
+    if (window.speechSynthesis) window.speechSynthesis.getVoices();
+  } catch (_) { /* voice is optional */ }
+}
+document.addEventListener('pointerdown', unlockAudio);
+document.addEventListener('touchstart', unlockAudio, { passive: true });
+
 function beep() {
   if (!soundOn) return;
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    unlockAudio();
+    if (!audioCtx) return;
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.frequency.value = 880;
@@ -79,6 +94,22 @@ function beep() {
     o.start();
     o.stop(audioCtx.currentTime + 0.25);
   } catch (_) { /* sound is optional */ }
+}
+
+// Announce each called ball out loud, like a real bingo caller.
+function announceCall(n) {
+  if (!soundOn || !n) return;
+  beep();
+  try {
+    if (!window.speechSynthesis) return;
+    const letter = LETTERS[Math.floor((n - 1) / 15)];
+    const utter = new SpeechSynthesisUtterance(`${letter} ${n}`);
+    utter.lang = 'en-US';
+    utter.rate = 0.9;
+    utter.volume = 1;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  } catch (_) { /* voice is optional */ }
 }
 
 // ---- lobby / tabs ----
@@ -282,7 +313,9 @@ function renderRoom(state) {
 
   // New ball called: sound + automatic marking.
   if (state.called.length > lastCalledCount) {
-    if (lastCalledCount > 0 || state.phase === 'playing') beep();
+    if (lastCalledCount > 0 || state.phase === 'playing') {
+      announceCall(state.called[state.called.length - 1]);
+    }
     if (mode === 'automatic') autoMark(state);
   }
   lastCalledCount = state.called.length;
